@@ -1,0 +1,40 @@
+name: Build Exynos7885 Drivers (ARM64)
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Check WDK and patch Release include path
+        shell: pwsh
+        run: |
+          $kits = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path "$($_.FullName)\km\ntddk.h" } | Sort-Object Name -Descending
+          if (-not $kits) {
+            Write-Host "WDK not found pre-installed, checking NuGet/Chocolatey..."
+            Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue
+            exit 1
+          }
+          $ver = $kits[0].Name
+          Write-Host "Using WDK version: $ver"
+          "WDK_VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $vcx = "Drivers\dwcmshc\dwcmshc.vcxproj"
+          (Get-Content $vcx -Raw).Replace('<AdditionalIncludeDirectories>..\..\Include\dwcmshc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>', '<AdditionalIncludeDirectories>..\..\Include\dwcmshc;..\..\Include\acpiutil;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>') | Set-Content $vcx -NoNewline
+
+      - name: Build Solution (Release | ARM64)
+        shell: pwsh
+        run: |
+          msbuild Build\Exynos7885-Drivers.sln /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=$env:WDK_VER /p:SignMode=Off /m
+
+      - name: Upload Driver Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: exynos7885-drivers-arm64
+          path: |
+            Build/ARM64/Release/Output/**/*
+            Drivers/**/*.inf
+            Drivers/**/*.inx
