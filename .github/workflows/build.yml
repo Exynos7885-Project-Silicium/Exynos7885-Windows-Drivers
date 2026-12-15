@@ -36,7 +36,8 @@ jobs:
           msbuild Build\Exynos7885-Drivers.sln /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=$env:WDK_VER /p:ApiValidator_Enable=false /p:SignMode=Off /m
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $stampinf = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER" -Recurse -Filter "stampinf.exe" | Select-Object -First 1 -ExpandProperty FullName
+          $stampinf = "C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER\x64\stampinf.exe"
+          if (-not (Test-Path $stampinf)) { $stampinf = "C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER\x86\stampinf.exe" }
           $pkgRoot = "Build\Package"
           $drivers = @(
             @{ Name="dwcmshc"; Inf="Drivers\dwcmshc\dwcmshc.inx"; Sys="Build\ARM64\Release\Output\dwcmshc.sys" },
