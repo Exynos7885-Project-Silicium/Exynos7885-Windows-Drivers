@@ -30,15 +30,29 @@ jobs:
           </Project>
           '@ | Set-Content "Drivers\Directory.Build.targets"
 
-      - name: Build Solution and Package Drivers (Release | ARM64)
+      - name: Build, Catalog, and Test-Sign Drivers (Release | ARM64)
         shell: pwsh
         run: |
           msbuild Build\Exynos7885-Drivers.sln /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=$env:WDK_VER /p:ApiValidator_Enable=false /p:SignMode=Off /m
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $stampinf = "C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER\x64\stampinf.exe"
-          if (-not (Test-Path $stampinf)) { $stampinf = "C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER\x86\stampinf.exe" }
+          $stampinf = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER" -Recurse -Filter "stampinf.exe" | Where-Object { $_.FullName -match '\\(x64|x86)\\' } | Select-Object -First 1 -ExpandProperty FullName
+          $inf2cat  = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER" -Recurse -Filter "inf2cat.exe"  | Where-Object { $_.FullName -match '\\(x64|x86)\\' } | Select-Object -First 1 -ExpandProperty FullName
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER" -Recurse -Filter "signtool.exe" | Where-Object { $_.FullName -match '\\(x64|x86)\\' } | Select-Object -First 1 -ExpandProperty FullName
+          Write-Host "stampinf=$stampinf"
+          Write-Host "inf2cat=$inf2cat"
+          Write-Host "signtool=$signtool"
+
           $pkgRoot = "Build\Package"
+          New-Item -ItemType Directory -Force -Path $pkgRoot | Out-Null
+
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Exynos7885 Test Signing" -CertStoreLocation "Cert:\CurrentUser\My" -NotAfter (Get-Date).AddYears(5)
+          $pfxPath = Join-Path $env:TEMP "exynos_test.pfx"
+          $cerPath = Join-Path $pkgRoot "exynos_test.cer"
+          $pwd = ConvertTo-SecureString -String "exynos7885" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
+
           $drivers = @(
             @{ Name="dwcmshc"; Inf="Drivers\dwcmshc\dwcmshc.inx"; Sys="Build\ARM64\Release\Output\dwcmshc.sys" },
             @{ Name="S5E7885GPIO"; Inf="Drivers\S5E7885GPIO\Generic\S5E7885GPIO.inf"; Sys="Build\ARM64\Release\Output\S5E7885GPIO.sys" },
@@ -48,12 +62,19 @@ jobs:
           foreach ($d in $drivers) {
             $dir = Join-Path $pkgRoot $d.Name
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            Copy-Item $d.Sys $dir -Force
+            $destSys = Join-Path $dir "$($d.Name).sys"
             $destInf = Join-Path $dir "$($d.Name).inf"
+            $destCat = Join-Path $dir "$($d.Name).cat"
+            Copy-Item $d.Sys $destSys -Force
             Copy-Item $d.Inf $destInf -Force
-            if ($stampinf) {
-              & $stampinf -f $destInf -a arm64 -d "*" -v "*" -k "1.15"
-            }
+            & $stampinf -f $destInf -a arm64 -d "*" -v "*" -k "1.15"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $signtool sign /fd SHA256 /f $pfxPath /p "exynos7885" $destSys
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $inf2cat /driver:$dir /os:10_VB_ARM64,10_NI_ARM64 /uselocaltime
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $signtool sign /fd SHA256 /f $pfxPath /p "exynos7885" $destCat
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           Get-ChildItem $pkgRoot -Recurse -File | Select-Object FullName, Length
 
