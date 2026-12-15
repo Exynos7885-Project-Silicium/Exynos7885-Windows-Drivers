@@ -24,7 +24,7 @@ jobs:
 
           @'
           <Project>
-            <Target Name="InfVerif" />
+            <Target Name="InfVerif" DependsOnTargets="StampInf" />
             <Target Name="ApiValidation" />
           </Project>
           '@ | Set-Content "Drivers\Directory.Build.targets"
@@ -32,6 +32,7 @@ jobs:
       - name: Build Solution (Release | ARM64)
         shell: pwsh
         run: |
+          $env:PATH = "C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER\x86;C:\Program Files (x86)\Windows Kits\10\bin\$env:WDK_VER\x64;$env:PATH"
           msbuild Build\Exynos7885-Drivers.sln /p:Configuration=Release /p:Platform=ARM64 /p:WindowsTargetPlatformVersion=$env:WDK_VER /p:ApiValidator_Enable=false /p:SignMode=Off /m
           Get-ChildItem "Build\ARM64\Release\Output" -Recurse -File | Select-Object FullName, Length
 
