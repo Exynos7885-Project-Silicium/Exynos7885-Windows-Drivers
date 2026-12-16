@@ -22,7 +22,7 @@ SecIncellTouch.sys = 1
 %Manufacturer% = Standard,NTARM64.10.0...16299
 
 [Standard.NTARM64.10.0...16299]
-%DeviceDesc% = SecIncellTouch,ACPI\SECTS001
+%DeviceDesc% = SecIncellTouch,ACPI\SECS0001
 
 [SecIncellTouch.NT]
 CopyFiles = CopyDriver
