@@ -1,0 +1,67 @@
+;Copyright (c) 2026 Exynos7885 Project Silicium Contributors
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745A17A0-74D3-11D0-B6FE-00A0C90F57DA}
+Provider    = %Provider%
+DriverVer   = 12/16/2026,0.1.0.0
+CatalogFile = SecIncellTouch.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %Disk%,,,""
+
+[SourceDisksFiles]
+SecIncellTouch.sys = 1
+
+[Manufacturer]
+%Manufacturer% = Standard,NTARM64.10.0...16299
+
+[Standard.NTARM64.10.0...16299]
+%DeviceDesc% = SecIncellTouch,ACPI\SECTS001
+
+[SecIncellTouch.NT]
+CopyFiles = CopyDriver
+
+[CopyDriver]
+SecIncellTouch.sys
+
+[SecIncellTouch.NT.HW]
+AddReg = SecIncellTouch_AddReg
+
+[SecIncellTouch_AddReg]
+HKR,,"UpperFilters",0x00010000,mshidkmdf
+HKR,,"MultiportDevice",0x00010001,0
+HKR,,"XRevert",0x00010001,0
+HKR,,"YRevert",0x00010001,0
+HKR,,"XYExchange",0x00010001,0
+HKR,,"XMin",0x00010001,0
+HKR,,"XMax",0x00010001,719
+HKR,,"YMin",0x00010001,0
+HKR,,"YMax",0x00010001,1519
+
+[SecIncellTouch.NT.Services]
+AddService = SecIncellTouch,0x00000002,SecIncellTouch_Service
+
+[SecIncellTouch_Service]
+DisplayName   = %DeviceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\SecIncellTouch.sys
+
+[SecIncellTouch.NT.Wdf]
+KmdfService = SecIncellTouch,SecIncellTouch_Wdf
+
+[SecIncellTouch_Wdf]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+Provider     = "Project Silicium"
+Manufacturer = "Samsung"
+DeviceDesc   = "Samsung Incell Touchscreen"
+Disk         = "Exynos 7885 SecIncellTouch Driver"
