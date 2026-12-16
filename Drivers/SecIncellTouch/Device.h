@@ -2,9 +2,11 @@
 
 #include <ntddk.h>
 #include <wdf.h>
+#include <ntstrsafe.h>
 #include <hidport.h>
 #include <spb.h>
 #include <gpio.h>
+#define RESHUB_USE_HELPER_ROUTINES
 #include <reshub.h>
 
 #include "Protocol.h"
