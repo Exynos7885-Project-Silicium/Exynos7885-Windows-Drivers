@@ -1,0 +1,54 @@
+;Copyright (c) 2026 Exynos7885 Project Silicium Contributors
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider    = %Provider%
+DriverVer   = 12/16/2026,0.1.0.0
+CatalogFile = S5E7885HsI2c.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %Disk%,,,""
+
+[SourceDisksFiles]
+S5E7885HsI2c.sys = 1
+
+[Manufacturer]
+%Manufacturer% = Models,NTARM64.10.0...16299
+
+[Models.NTARM64.10.0...16299]
+%Description% = Install,ACPI\EXNS7883
+
+[Install.NT]
+CopyFiles = CopyDriver
+
+[CopyDriver]
+S5E7885HsI2c.sys
+
+[Install.NT.Services]
+AddService = S5E7885HsI2c,0x00000002,Service
+
+[Service]
+DisplayName   = %Description%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\S5E7885HsI2c.sys
+Dependencies  = SpbCx
+
+[Install.NT.Wdf]
+KmdfService = S5E7885HsI2c,Wdf
+
+[Wdf]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+Provider     = "Project Silicium"
+Manufacturer = "Samsung"
+Description  = "Samsung Exynos 7885 High-Speed I2C Controller"
+Disk         = "Exynos 7885 HSI2C Driver"
