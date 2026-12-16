@@ -57,7 +57,9 @@ jobs:
             @{ Name="dwcmshc"; Inf="Drivers\dwcmshc\dwcmshc.inx"; Sys="Build\ARM64\Release\Output\dwcmshc.sys" },
             @{ Name="S5E7885GPIO"; Inf="Drivers\S5E7885GPIO\Generic\S5E7885GPIO.inf"; Sys="Build\ARM64\Release\Output\S5E7885GPIO.sys" },
             @{ Name="S5E7885GPIOWakeup"; Inf="Drivers\S5E7885GPIO\Wakeup\S5E7885GPIOWakeup.inf"; Sys="Build\ARM64\Release\Output\S5E7885GPIOWakeup.sys" },
-            @{ Name="S5E7885I2c"; Inf="Drivers\S5E7885I2c\S5E7885I2c.inf"; Sys="Build\ARM64\Release\Output\S5E7885I2c.sys" }
+            @{ Name="S5E7885I2c"; Inf="Drivers\S5E7885I2c\S5E7885I2c.inf"; Sys="Build\ARM64\Release\Output\S5E7885I2c.sys" },
+            @{ Name="S5E7885HsI2c"; Inf="Drivers\S5E7885HsI2c\S5E7885HsI2c.inf"; Sys="Build\ARM64\Release\Output\S5E7885HsI2c.sys" },
+            @{ Name="SecIncellTouch"; Inf="Drivers\SecIncellTouch\SecIncellTouch.inf"; Sys="Build\ARM64\Release\Output\SecIncellTouch.sys" }
           )
           foreach ($d in $drivers) {
             $dir = Join-Path $pkgRoot $d.Name
