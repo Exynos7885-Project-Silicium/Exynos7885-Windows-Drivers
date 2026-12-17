@@ -112,7 +112,7 @@ ResetController(DEVICE_CONTEXT *Context, ULONG SpeedHz)
 
     SetTiming(Context, SpeedHz ? SpeedHz : HSI2C_MAX_SPEED_HZ);
 
-    WriteReg(&Context->Regs->Control, HSI2C_MASTER);
+    WriteReg(&Context->Regs->Control, HSI2C_FUNC_MODE_I2C | HSI2C_MASTER);
     WriteReg(&Context->Regs->TrailingControl, HSI2C_TRAILING_COUNT);
     WriteReg(&Context->Regs->Address, HSI2C_MASTER_ID(HSI2C_DEFAULT_MASTER_ID));
     WriteReg(&Context->Regs->Conf, HSI2C_AUTO_MODE);
@@ -218,7 +218,7 @@ TransferMessage(DEVICE_CONTEXT *Context,
         HSI2C_TXFIFO_TRIGGER_LEVEL(trigLevel));
 
     ctrl = ReadReg(&Context->Regs->Control) & ~(HSI2C_RXCHON | HSI2C_TXCHON);
-    ctrl |= HSI2C_MASTER | (read ? HSI2C_RXCHON : HSI2C_TXCHON);
+    ctrl |= HSI2C_FUNC_MODE_I2C | HSI2C_MASTER | (read ? HSI2C_RXCHON : HSI2C_TXCHON);
     WriteReg(&Context->Regs->Control, ctrl);
 
     addr = ReadReg(&Context->Regs->Address) & ~HSI2C_SLV_ADDR_MAS(0x3FFu);
@@ -469,6 +469,48 @@ TargetConnect(WDFDEVICE Device, SPBTARGET Target)
     return STATUS_SUCCESS;
 }
 
+static NTSTATUS
+CommitFunctionConfig(WDFDEVICE Device, DEVICE_CONTEXT *Context, LARGE_INTEGER ConnectionId)
+{
+    WCHAR pathBuf[128];
+    UNICODE_STRING path;
+    WDF_OBJECT_ATTRIBUTES attrs;
+    WDF_IO_TARGET_OPEN_PARAMS openParams;
+    NTSTATUS status;
+
+    RtlInitEmptyUnicodeString(&path, pathBuf, sizeof(pathBuf));
+    status = RESOURCE_HUB_CREATE_PATH_FROM_ID(&path, ConnectionId.LowPart, ConnectionId.HighPart);
+    if (!NT_SUCCESS(status))
+    {
+        return status;
+    }
+
+    WDF_OBJECT_ATTRIBUTES_INIT(&attrs);
+    attrs.ParentObject = Device;
+    status = WdfIoTargetCreate(Device, &attrs, &Context->FuncConfigTarget);
+    if (!NT_SUCCESS(status))
+    {
+        return status;
+    }
+
+    WDF_IO_TARGET_OPEN_PARAMS_INIT_OPEN_BY_NAME(&openParams, &path, GENERIC_READ | GENERIC_WRITE);
+    openParams.ShareAccess = 0;
+    openParams.CreateDisposition = FILE_OPEN;
+    openParams.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+
+    status = WdfIoTargetOpen(Context->FuncConfigTarget, &openParams);
+    if (!NT_SUCCESS(status))
+    {
+        WdfObjectDelete(Context->FuncConfigTarget);
+        Context->FuncConfigTarget = NULL;
+        return status;
+    }
+
+    status = WdfIoTargetSendIoctlSynchronously(
+        Context->FuncConfigTarget, NULL, IOCTL_GPIO_COMMIT_FUNCTION_CONFIG_PINS, NULL, NULL, NULL, NULL);
+    return status;
+}
+
 NTSTATUS
 PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
 {
@@ -477,11 +519,16 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
     PCM_PARTIAL_RESOURCE_DESCRIPTOR mem0 = NULL;
     PCM_PARTIAL_RESOURCE_DESCRIPTOR mem1 = NULL;
     PCM_PARTIAL_RESOURCE_DESCRIPTOR resource;
+    LARGE_INTEGER funcConfigId;
+    BOOLEAN funcConfigFound = FALSE;
     ULONG index;
     ULONG memCnt = 0;
     ULONG interrupts = 0;
+    NTSTATUS status;
 
     UNREFERENCED_PARAMETER(Raw);
+
+    funcConfigId.QuadPart = 0;
 
     for (index = 0; index < WdfCmResourceListGetCount(Translated); ++index)
     {
@@ -513,10 +560,20 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
         {
             ++interrupts;
         }
+        else if (resource->Type == CmResourceTypeConnection &&
+                 resource->u.Connection.Class == CM_RESOURCE_CONNECTION_CLASS_FUNCTION_CONFIG &&
+                 resource->u.Connection.Type == CM_RESOURCE_CONNECTION_TYPE_FUNCTION_CONFIG &&
+                 !funcConfigFound)
+        {
+            funcConfigId.LowPart = resource->u.Connection.IdLowPart;
+            funcConfigId.HighPart = resource->u.Connection.IdHighPart;
+            funcConfigFound = TRUE;
+        }
     }
 
     LogDword(drv, L"MemCnt", memCnt);
     LogDword(drv, L"IntCnt", interrupts);
+    LogDword(drv, L"FuncCfgFound", funcConfigFound ? 1u : 0u);
 
     if (!mem0 || mem0->u.Memory.Length < sizeof(HSI2C_REGISTERS) || interrupts != 1)
     {
@@ -545,6 +602,16 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
         }
     }
 
+    if (funcConfigFound)
+    {
+        status = CommitFunctionConfig(Device, context, funcConfigId);
+        LogDword(drv, L"FuncCfgStatus", (ULONG)status);
+        if (!NT_SUCCESS(status))
+        {
+            return status;
+        }
+    }
+
     LogDword(drv, L"Stage", 3);
     return STATUS_SUCCESS;
 }
@@ -555,6 +622,13 @@ ReleaseHardware(WDFDEVICE Device, WDFCMRESLIST Resources)
     DEVICE_CONTEXT *context = DeviceContext(Device);
 
     UNREFERENCED_PARAMETER(Resources);
+
+    if (context->FuncConfigTarget)
+    {
+        WdfIoTargetClose(context->FuncConfigTarget);
+        WdfObjectDelete(context->FuncConfigTarget);
+        context->FuncConfigTarget = NULL;
+    }
 
     if (context->Regs)
     {
