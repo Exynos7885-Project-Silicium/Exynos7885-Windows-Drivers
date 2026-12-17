@@ -2,8 +2,11 @@
 
 #include <ntddk.h>
 #include <wdf.h>
+#include <ntstrsafe.h>
 #include <SpbCx.h>
+#include <gpio.h>
 
+#define RESHUB_USE_HELPER_ROUTINES
 #include <reshub.h>
 
 #include "Hardware.h"
@@ -31,6 +34,7 @@ typedef struct
     ULONG MapLength;
     ULONG *UsiReg;
     ULONG UsiLength;
+    WDFIOTARGET FuncConfigTarget;
     ULONG ConfiguredSpeed;
     ULONG XferCount;
 } DEVICE_CONTEXT;
