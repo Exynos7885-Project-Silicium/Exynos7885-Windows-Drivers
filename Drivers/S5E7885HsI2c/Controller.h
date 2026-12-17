@@ -32,6 +32,7 @@ typedef struct
     ULONG *UsiReg;
     ULONG UsiLength;
     ULONG ConfiguredSpeed;
+    ULONG XferCount;
 } DEVICE_CONTEXT;
 
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVICE_CONTEXT, DeviceContext)
