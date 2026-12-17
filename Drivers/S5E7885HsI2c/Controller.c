@@ -469,48 +469,6 @@ TargetConnect(WDFDEVICE Device, SPBTARGET Target)
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS
-CommitFunctionConfig(WDFDEVICE Device, DEVICE_CONTEXT *Context, LARGE_INTEGER ConnectionId)
-{
-    WCHAR pathBuf[128];
-    UNICODE_STRING path;
-    WDF_OBJECT_ATTRIBUTES attrs;
-    WDF_IO_TARGET_OPEN_PARAMS openParams;
-    NTSTATUS status;
-
-    RtlInitEmptyUnicodeString(&path, pathBuf, sizeof(pathBuf));
-    status = RESOURCE_HUB_CREATE_PATH_FROM_ID(&path, ConnectionId.LowPart, ConnectionId.HighPart);
-    if (!NT_SUCCESS(status))
-    {
-        return status;
-    }
-
-    WDF_OBJECT_ATTRIBUTES_INIT(&attrs);
-    attrs.ParentObject = Device;
-    status = WdfIoTargetCreate(Device, &attrs, &Context->FuncConfigTarget);
-    if (!NT_SUCCESS(status))
-    {
-        return status;
-    }
-
-    WDF_IO_TARGET_OPEN_PARAMS_INIT_OPEN_BY_NAME(&openParams, &path, GENERIC_READ | GENERIC_WRITE);
-    openParams.ShareAccess = 0;
-    openParams.CreateDisposition = FILE_OPEN;
-    openParams.FileAttributes = FILE_ATTRIBUTE_NORMAL;
-
-    status = WdfIoTargetOpen(Context->FuncConfigTarget, &openParams);
-    if (!NT_SUCCESS(status))
-    {
-        WdfObjectDelete(Context->FuncConfigTarget);
-        Context->FuncConfigTarget = NULL;
-        return status;
-    }
-
-    status = WdfIoTargetSendIoctlSynchronously(
-        Context->FuncConfigTarget, NULL, IOCTL_GPIO_COMMIT_FUNCTION_CONFIG_PINS, NULL, NULL, NULL, NULL);
-    return status;
-}
-
 NTSTATUS
 PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
 {
@@ -519,16 +477,11 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
     PCM_PARTIAL_RESOURCE_DESCRIPTOR mem0 = NULL;
     PCM_PARTIAL_RESOURCE_DESCRIPTOR mem1 = NULL;
     PCM_PARTIAL_RESOURCE_DESCRIPTOR resource;
-    LARGE_INTEGER funcConfigId;
-    BOOLEAN funcConfigFound = FALSE;
     ULONG index;
     ULONG memCnt = 0;
     ULONG interrupts = 0;
-    NTSTATUS status;
 
     UNREFERENCED_PARAMETER(Raw);
-
-    funcConfigId.QuadPart = 0;
 
     for (index = 0; index < WdfCmResourceListGetCount(Translated); ++index)
     {
@@ -560,20 +513,10 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
         {
             ++interrupts;
         }
-        else if (resource->Type == CmResourceTypeConnection &&
-                 resource->u.Connection.Class == CM_RESOURCE_CONNECTION_CLASS_FUNCTION_CONFIG &&
-                 resource->u.Connection.Type == CM_RESOURCE_CONNECTION_TYPE_FUNCTION_CONFIG &&
-                 !funcConfigFound)
-        {
-            funcConfigId.LowPart = resource->u.Connection.IdLowPart;
-            funcConfigId.HighPart = resource->u.Connection.IdHighPart;
-            funcConfigFound = TRUE;
-        }
     }
 
     LogDword(drv, L"MemCnt", memCnt);
     LogDword(drv, L"IntCnt", interrupts);
-    LogDword(drv, L"FuncCfgFound", funcConfigFound ? 1u : 0u);
 
     if (!mem0 || mem0->u.Memory.Length < sizeof(HSI2C_REGISTERS) || interrupts != 1)
     {
@@ -602,16 +545,6 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
         }
     }
 
-    if (funcConfigFound)
-    {
-        status = CommitFunctionConfig(Device, context, funcConfigId);
-        LogDword(drv, L"FuncCfgStatus", (ULONG)status);
-        if (!NT_SUCCESS(status))
-        {
-            return status;
-        }
-    }
-
     LogDword(drv, L"Stage", 3);
     return STATUS_SUCCESS;
 }
@@ -622,13 +555,6 @@ ReleaseHardware(WDFDEVICE Device, WDFCMRESLIST Resources)
     DEVICE_CONTEXT *context = DeviceContext(Device);
 
     UNREFERENCED_PARAMETER(Resources);
-
-    if (context->FuncConfigTarget)
-    {
-        WdfIoTargetClose(context->FuncConfigTarget);
-        WdfObjectDelete(context->FuncConfigTarget);
-        context->FuncConfigTarget = NULL;
-    }
 
     if (context->Regs)
     {
@@ -655,6 +581,12 @@ D0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE State)
 
     ConfigureUsi(context, drv);
     ResetController(context, HSI2C_MAX_SPEED_HZ);
+    context->XferCount = 0;
+    LogDword(drv, L"XferCount", 0);
+    LogDword(drv, L"LastXferStatus", 0);
+    LogDword(drv, L"ErrIntStat", 0);
+    LogDword(drv, L"ErrTransStat", 0);
+    LogDword(drv, L"ErrFifoStat", 0);
     LogDword(drv, L"Stage", 4);
     LogDword(drv, L"HsiCtrl", ReadReg(&context->Regs->Control));
     LogDword(drv, L"HsiConf", ReadReg(&context->Regs->Conf));
