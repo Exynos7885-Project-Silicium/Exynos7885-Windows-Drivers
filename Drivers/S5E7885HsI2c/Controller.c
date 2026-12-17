@@ -1,5 +1,24 @@
 #include "Controller.h"
 
+static VOID
+LogDword(WDFDRIVER Driver, PCWSTR Name, ULONG Value)
+{
+    WDFKEY key = NULL;
+    UNICODE_STRING uName;
+
+    if (!Driver)
+    {
+        return;
+    }
+
+    if (NT_SUCCESS(WdfDriverOpenParametersRegistryKey(Driver, KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key)))
+    {
+        RtlInitUnicodeString(&uName, Name);
+        (VOID)WdfRegistryAssignULong(key, &uName, Value);
+        WdfRegistryClose(key);
+    }
+}
+
 static ULONG
 ReadReg(ULONG *Reg)
 {
@@ -13,7 +32,7 @@ WriteReg(ULONG *Reg, ULONG Value)
 }
 
 static VOID
-ConfigureUsi(DEVICE_CONTEXT *Context)
+ConfigureUsi(DEVICE_CONTEXT *Context, WDFDRIVER Driver)
 {
     ULONG val;
     ULONG low;
@@ -21,10 +40,12 @@ ConfigureUsi(DEVICE_CONTEXT *Context)
 
     if (!Context->UsiReg)
     {
+        LogDword(Driver, L"UsiMapped", 0);
         return;
     }
 
     val = ReadReg(Context->UsiReg);
+    LogDword(Driver, L"UsiBefore", val);
     low = val & USI_V1_SW_CONF_MASK;
 
     if (low == USI_V1_UART_SW_CONF || low == USI_V1_UART_I2C1_SW_CONF)
@@ -45,6 +66,8 @@ ConfigureUsi(DEVICE_CONTEXT *Context)
         WriteReg(Context->UsiReg, next);
         KeStallExecutionProcessor(10);
     }
+
+    LogDword(Driver, L"UsiAfter", ReadReg(Context->UsiReg));
 }
 
 static VOID
@@ -357,8 +380,17 @@ Execute(WDFDEVICE Device, SPBTARGET Target, SPBREQUEST Request, ULONG Count)
 
     if (!NT_SUCCESS(status))
     {
+        LogDword(WdfDeviceGetDriver(Device), L"ErrIntStat", ReadReg(&context->Regs->IntStatus));
+        LogDword(WdfDeviceGetDriver(Device), L"ErrTransStat", ReadReg(&context->Regs->TransStatus));
+        LogDword(WdfDeviceGetDriver(Device), L"ErrFifoStat", ReadReg(&context->Regs->FifoStatus));
         ResetController(context, target->Speed);
     }
+
+    context->XferCount++;
+    LogDword(WdfDeviceGetDriver(Device), L"XferCount", context->XferCount);
+    LogDword(WdfDeviceGetDriver(Device), L"LastAddr", target->Address);
+    LogDword(WdfDeviceGetDriver(Device), L"LastXferStatus", (ULONG)status);
+    LogDword(WdfDeviceGetDriver(Device), L"LastXferInfo", (ULONG)information);
 
     WdfRequestSetInformation((WDFREQUEST)Request, information);
     SpbRequestComplete(Request, status);
@@ -441,10 +473,12 @@ NTSTATUS
 PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
 {
     DEVICE_CONTEXT *context = DeviceContext(Device);
+    WDFDRIVER drv = WdfDeviceGetDriver(Device);
     PCM_PARTIAL_RESOURCE_DESCRIPTOR mem0 = NULL;
     PCM_PARTIAL_RESOURCE_DESCRIPTOR mem1 = NULL;
     PCM_PARTIAL_RESOURCE_DESCRIPTOR resource;
     ULONG index;
+    ULONG memCnt = 0;
     ULONG interrupts = 0;
 
     UNREFERENCED_PARAMETER(Raw);
@@ -454,11 +488,13 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
         resource = WdfCmResourceListGetDescriptor(Translated, index);
         if (!resource)
         {
+            LogDword(drv, L"Stage", 0xE1);
             return STATUS_DEVICE_CONFIGURATION_ERROR;
         }
 
         if (resource->Type == CmResourceTypeMemory)
         {
+            ++memCnt;
             if (!mem0)
             {
                 mem0 = resource;
@@ -469,6 +505,7 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
             }
             else
             {
+                LogDword(drv, L"Stage", 0xE2);
                 return STATUS_DEVICE_CONFIGURATION_ERROR;
             }
         }
@@ -478,8 +515,12 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
         }
     }
 
+    LogDword(drv, L"MemCnt", memCnt);
+    LogDword(drv, L"IntCnt", interrupts);
+
     if (!mem0 || mem0->u.Memory.Length < sizeof(HSI2C_REGISTERS) || interrupts != 1)
     {
+        LogDword(drv, L"Stage", 0xE3);
         return STATUS_DEVICE_CONFIGURATION_ERROR;
     }
 
@@ -487,6 +528,7 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
     context->Regs = MmMapIoSpaceEx(mem0->u.Memory.Start, context->MapLength, PAGE_READWRITE | PAGE_NOCACHE);
     if (!context->Regs)
     {
+        LogDword(drv, L"Stage", 0xE4);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
@@ -498,10 +540,12 @@ PrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
         {
             MmUnmapIoSpace(context->Regs, context->MapLength);
             context->Regs = NULL;
+            LogDword(drv, L"Stage", 0xE5);
             return STATUS_INSUFFICIENT_RESOURCES;
         }
     }
 
+    LogDword(drv, L"Stage", 3);
     return STATUS_SUCCESS;
 }
 
@@ -531,11 +575,16 @@ NTSTATUS
 D0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE State)
 {
     DEVICE_CONTEXT *context = DeviceContext(Device);
+    WDFDRIVER drv = WdfDeviceGetDriver(Device);
 
     UNREFERENCED_PARAMETER(State);
 
-    ConfigureUsi(context);
+    ConfigureUsi(context, drv);
     ResetController(context, HSI2C_MAX_SPEED_HZ);
+    LogDword(drv, L"Stage", 4);
+    LogDword(drv, L"HsiCtrl", ReadReg(&context->Regs->Control));
+    LogDword(drv, L"HsiConf", ReadReg(&context->Regs->Conf));
+    LogDword(drv, L"HsiTimingFs3", ReadReg(&context->Regs->TimingFs3));
 
     return STATUS_SUCCESS;
 }
@@ -609,9 +658,16 @@ NTSTATUS
 DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
 {
     WDF_DRIVER_CONFIG config;
+    WDFDRIVER drv = NULL;
+    NTSTATUS status;
 
     WDF_DRIVER_CONFIG_INIT(&config, DeviceAdd);
 
-    return WdfDriverCreate(
-        DriverObject, RegistryPath, WDF_NO_OBJECT_ATTRIBUTES, &config, WDF_NO_HANDLE);
+    status = WdfDriverCreate(
+        DriverObject, RegistryPath, WDF_NO_OBJECT_ATTRIBUTES, &config, &drv);
+    if (NT_SUCCESS(status) && drv)
+    {
+        LogDword(drv, L"Stage", 1);
+    }
+    return status;
 }
