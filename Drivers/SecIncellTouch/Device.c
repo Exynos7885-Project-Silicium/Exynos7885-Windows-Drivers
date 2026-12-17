@@ -713,6 +713,12 @@ OnD0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE PreviousState)
 
     UNREFERENCED_PARAMETER(PreviousState);
 
+    LogDword(drv, L"IdStatus", 0);
+    LogDword(drv, L"Id0", 0);
+    LogDword(drv, L"BootStatusRet", 0);
+    LogDword(drv, L"SenseOnStatus", 0);
+    LogDword(drv, L"IrqHit", 0);
+
     status = SetPowerPins(context, 1u);
     LogDword(drv, L"PwrWriteStatus", (ULONG)status);
     if (!NT_SUCCESS(status))
