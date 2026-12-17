@@ -71,33 +71,99 @@ ConfigureUsi(DEVICE_CONTEXT *Context, WDFDRIVER Driver)
 }
 
 static VOID
+ProbePhysDword(WDFDRIVER Driver, PCWSTR Name, ULONGLONG PhysAddr)
+{
+    PHYSICAL_ADDRESS pa;
+    ULONG *va;
+    ULONG v = 0xDEAD0000u;
+
+    pa.QuadPart = (LONGLONG)PhysAddr;
+    va = (ULONG *)MmMapIoSpaceEx(pa, PAGE_SIZE, PAGE_READWRITE | PAGE_NOCACHE);
+    if (va)
+    {
+        v = READ_REGISTER_ULONG(va);
+        MmUnmapIoSpace(va, PAGE_SIZE);
+    }
+    LogDword(Driver, Name, v);
+}
+
+static VOID
+EnsureGateOpen(WDFDRIVER Driver, PCWSTR Name, ULONGLONG PhysAddr)
+{
+    PHYSICAL_ADDRESS pa;
+    ULONG *va;
+    ULONG v = 0xDEAD0000u;
+
+    pa.QuadPart = (LONGLONG)PhysAddr;
+    va = (ULONG *)MmMapIoSpaceEx(pa, PAGE_SIZE, PAGE_READWRITE | PAGE_NOCACHE);
+    if (va)
+    {
+        v = READ_REGISTER_ULONG(va);
+        LogDword(Driver, Name, v);
+        /* If MANUAL(bit20)==1 and CG_VAL(bit21)==0, open clock gate */
+        if ((v & (1u << 20)) && !(v & (1u << 21)))
+        {
+            WRITE_REGISTER_ULONG(va, v | (1u << 21));
+            KeStallExecutionProcessor(10);
+        }
+        MmUnmapIoSpace(va, PAGE_SIZE);
+    }
+}
+
+static VOID
+ProbeAndFixPlatform(WDFDRIVER Driver)
+{
+    /* Check pinmux gpc2-2/gpc2-3 (0x139B0200) and tsp_ldo_en gpg2-1 (0x139B0160) */
+    ProbePhysDword(Driver, L"Gpc2Con", 0x139B0200ull);
+    ProbePhysDword(Driver, L"Gpc2Dat", 0x139B0204ull);
+    ProbePhysDword(Driver, L"Gpc2Pud", 0x139B0208ull);
+    ProbePhysDword(Driver, L"Gpg2Con", 0x139B0160ull);
+    ProbePhysDword(Driver, L"Gpg2Dat", 0x139B0164ull);
+
+    /* Ensure CMU_TOP and CMU_PERI gates for HSI2C5 / USI0 are open */
+    EnsureGateOpen(Driver, L"CmuTopPeriBus", 0x1206207Cull);
+    EnsureGateOpen(Driver, L"CmuTopPeriUsi0", 0x12062090ull);
+    EnsureGateOpen(Driver, L"CmuPeriHsi2cGat", 0x10012028ull);
+    EnsureGateOpen(Driver, L"CmuPeriUsi0Pclk", 0x10012084ull);
+    EnsureGateOpen(Driver, L"CmuPeriUsi0Sclk", 0x10012088ull);
+    ProbePhysDword(Driver, L"CmuPeriHsi2cQch", 0x10013008ull);
+    ProbePhysDword(Driver, L"CmuPeriUsi0Qch", 0x10013050ull);
+}
+
+static VOID
 SetTiming(DEVICE_CONTEXT *Context, ULONG SpeedHz)
 {
-    ULONG cycles = 16u;
-    ULONG sclLow = 8u;
-    ULONG sclHigh = 8u;
-    ULONG div;
+    ULONG opClk = (SpeedHz >= 400000u) ? 400000u : 100000u;
+    ULONG tFtlCycle = (ReadReg(&Context->Regs->Conf) >> 16) & 0x7u;
+    ULONG utemp0 = (HSI2C_SOURCE_HZ / opClk) - (tFtlCycle + 3u) * 2u;
+    ULONG div = 0;
+    ULONG clkCycle = 14u;
+    ULONG tSclH, tSclL, tDataSu, tDataHd;
+    ULONG s1, s2, s3;
 
-    if (SpeedHz >= 400000u)
+    for (div = 0; div < 256u; ++div)
     {
-        cycles = 15u;
-        sclLow = 8u;
-        sclHigh = 7u;
+        ULONG utemp1 = (utemp0 + ((tFtlCycle + 3u) % (div + 1u)) * 2u) / (div + 1u);
+        if (utemp1 < 512u && utemp1 > 4u)
+        {
+            clkCycle = utemp1 - 2u;
+            break;
+        }
     }
 
-    div = (HSI2C_SOURCE_HZ + (SpeedHz * cycles - 1u)) / (SpeedHz * cycles);
-    if (div > 0u)
-    {
-        div -= 1u;
-    }
-    if (div > 0xFFu)
-    {
-        div = 0xFFu;
-    }
+    tSclH = clkCycle / 2u;
+    tSclL = clkCycle - tSclH;
+    tDataSu = tSclL / 2u;
+    tDataHd = tSclL / 2u;
 
-    WriteReg(&Context->Regs->TimingFs1, (7u << 24) | (7u << 16) | (7u << 8) | 7u);
-    WriteReg(&Context->Regs->TimingFs2, (7u << 24) | sclLow);
-    WriteReg(&Context->Regs->TimingFs3, (div << 16) | sclHigh);
+    s1 = (tSclL << 24) | (tSclL << 16) | (tSclL << 8) | 10u;
+    s2 = (0xFu << 16) | (tDataSu << 24) | (tSclL << 8) | tSclH;
+    s3 = (div << 16) | clkCycle;
+
+    WriteReg(&Context->Regs->TimingFs1, s1);
+    WriteReg(&Context->Regs->TimingFs2, s2);
+    WriteReg(&Context->Regs->TimingFs3, s3);
+    WriteReg(&Context->Regs->TimingSla, tDataHd);
     Context->ConfiguredSpeed = SpeedHz;
 }
 
@@ -112,10 +178,10 @@ ResetController(DEVICE_CONTEXT *Context, ULONG SpeedHz)
 
     SetTiming(Context, SpeedHz ? SpeedHz : HSI2C_MAX_SPEED_HZ);
 
-    WriteReg(&Context->Regs->Control, HSI2C_FUNC_MODE_I2C | HSI2C_MASTER);
+    WriteReg(&Context->Regs->Control, HSI2C_MASTER);
     WriteReg(&Context->Regs->TrailingControl, HSI2C_TRAILING_COUNT);
     WriteReg(&Context->Regs->Address, HSI2C_MASTER_ID(HSI2C_DEFAULT_MASTER_ID));
-    WriteReg(&Context->Regs->Conf, HSI2C_AUTO_MODE);
+    WriteReg(&Context->Regs->Conf, ReadReg(&Context->Regs->Conf) | HSI2C_AUTO_MODE);
     WriteReg(&Context->Regs->IntEnable, 0);
     WriteReg(&Context->Regs->IntStatus, ReadReg(&Context->Regs->IntStatus));
 }
@@ -218,7 +284,7 @@ TransferMessage(DEVICE_CONTEXT *Context,
         HSI2C_TXFIFO_TRIGGER_LEVEL(trigLevel));
 
     ctrl = ReadReg(&Context->Regs->Control) & ~(HSI2C_RXCHON | HSI2C_TXCHON);
-    ctrl |= HSI2C_FUNC_MODE_I2C | HSI2C_MASTER | (read ? HSI2C_RXCHON : HSI2C_TXCHON);
+    ctrl |= HSI2C_MASTER | (read ? HSI2C_RXCHON : HSI2C_TXCHON);
     WriteReg(&Context->Regs->Control, ctrl);
 
     addr = ReadReg(&Context->Regs->Address) & ~HSI2C_SLV_ADDR_MAS(0x3FFu);
@@ -229,8 +295,8 @@ TransferMessage(DEVICE_CONTEXT *Context,
                (read ? HSI2C_READ_WRITE : 0u) |
                (StopAfter ? HSI2C_STOP_AFTER_TRANS : 0u);
     WriteReg(&Context->Regs->AutoConf, autoConf);
-    WriteReg(&Context->Regs->IntEnable, HSI2C_INT_TRANSFER_DONE);
     WriteReg(&Context->Regs->AutoConf, autoConf | HSI2C_MASTER_RUN);
+    WriteReg(&Context->Regs->IntEnable, HSI2C_INT_TRANSFER_DONE);
 
     deadline = KeQueryInterruptTime() + HSI2C_TRANSFER_TIMEOUT_100NS;
 
@@ -579,6 +645,7 @@ D0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE State)
 
     UNREFERENCED_PARAMETER(State);
 
+    ProbeAndFixPlatform(drv);
     ConfigureUsi(context, drv);
     ResetController(context, HSI2C_MAX_SPEED_HZ);
     context->XferCount = 0;
