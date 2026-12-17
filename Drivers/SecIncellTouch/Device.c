@@ -1,5 +1,24 @@
 #include "Device.h"
 
+static VOID
+LogDword(WDFDRIVER Driver, PCWSTR Name, ULONG Value)
+{
+    WDFKEY key = NULL;
+    UNICODE_STRING uName;
+
+    if (!Driver)
+    {
+        return;
+    }
+
+    if (NT_SUCCESS(WdfDriverOpenParametersRegistryKey(Driver, KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key)))
+    {
+        RtlInitUnicodeString(&uName, Name);
+        (VOID)WdfRegistryAssignULong(key, &uName, Value);
+        WdfRegistryClose(key);
+    }
+}
+
 #define FINGER_BASE_BLOCK \
     0x05, 0x0D,        /* Usage Page (Digitizer) */ \
     0x09, 0x22,        /* Usage (Finger) */ \
@@ -357,13 +376,17 @@ OnInterruptIsr(WDFINTERRUPT Interrupt, ULONG MessageID)
 
     WdfWaitLockAcquire(context->Lock, NULL);
 
+    LogDword(WdfDeviceGetDriver(context->Device), L"IrqHit", 1);
     RtlZeroMemory(events, SEC_TS_EVENT_SIZE);
     status = SpbWriteRead(context, readOneCmd, sizeof(readOneCmd), events, SEC_TS_EVENT_SIZE);
     if (!NT_SUCCESS(status) || events[0] == 0u)
     {
+        LogDword(WdfDeviceGetDriver(context->Device), L"LastIrqSpbStatus", (ULONG)status);
         WdfWaitLockRelease(context->Lock);
         return NT_SUCCESS(status);
     }
+    LogDword(WdfDeviceGetDriver(context->Device), L"LastEvt0",
+        ((ULONG)events[0]) | ((ULONG)events[1] << 8) | ((ULONG)events[2] << 16) | ((ULONG)events[3] << 24));
 
     remaining = events[7] & 0x3Fu;
     if (remaining >= SEC_TS_MAX_EVENTS)
@@ -460,6 +483,7 @@ OnIoDeviceControl(WDFQUEUE Queue,
     ULONG IoControlCode)
 {
     DEVICE_CONTEXT *context = DeviceGetContext(WdfIoQueueGetDevice(Queue));
+    WDFDRIVER drv = WdfDeviceGetDriver(context->Device);
     NTSTATUS status = STATUS_SUCCESS;
     PVOID outBuf = NULL;
     size_t outSize = 0;
@@ -467,10 +491,13 @@ OnIoDeviceControl(WDFQUEUE Queue,
     UNREFERENCED_PARAMETER(OutputBufferLength);
     UNREFERENCED_PARAMETER(InputBufferLength);
 
+    LogDword(drv, L"LastHidIoctl", IoControlCode);
+
     switch (IoControlCode)
     {
     case IOCTL_HID_GET_DEVICE_DESCRIPTOR:
         status = WdfRequestRetrieveOutputBuffer(Request, sizeof(HID_DESCRIPTOR), &outBuf, &outSize);
+        LogDword(drv, L"HidDescStatus", (ULONG)status);
         if (NT_SUCCESS(status))
         {
             RtlCopyMemory(outBuf, &context->HidDescriptor, sizeof(HID_DESCRIPTOR));
@@ -612,8 +639,11 @@ OnPrepareHardware(WDFDEVICE Device, WDFCMRESLIST ResourcesRaw, WDFCMRESLIST Reso
 
     if (!spbFound || !irqFound)
     {
+        LogDword(WdfDeviceGetDriver(Device), L"Stage", 0xE1);
         return STATUS_DEVICE_CONFIGURATION_ERROR;
     }
+
+    LogDword(WdfDeviceGetDriver(Device), L"PwrGpioCount", context->PowerGpioCount);
 
     for (i = 0; i < context->PowerGpioCount; ++i)
     {
@@ -621,6 +651,7 @@ OnPrepareHardware(WDFDEVICE Device, WDFCMRESLIST ResourcesRaw, WDFCMRESLIST Reso
             Device, context->PowerGpioIds[i], GENERIC_WRITE, &context->PowerGpioTargets[i]);
         if (!NT_SUCCESS(status))
         {
+            LogDword(WdfDeviceGetDriver(Device), L"PwrOpenStatus", (ULONG)status);
             return status;
         }
     }
@@ -630,7 +661,13 @@ OnPrepareHardware(WDFDEVICE Device, WDFCMRESLIST ResourcesRaw, WDFCMRESLIST Reso
     irqConfig.InterruptTranslated = WdfCmResourceListGetDescriptor(ResourcesTranslated, irqIndex);
     irqConfig.InterruptRaw = WdfCmResourceListGetDescriptor(ResourcesRaw, irqIndex);
 
-    return WdfInterruptCreate(Device, &irqConfig, WDF_NO_OBJECT_ATTRIBUTES, &context->Interrupt);
+    status = WdfInterruptCreate(Device, &irqConfig, WDF_NO_OBJECT_ATTRIBUTES, &context->Interrupt);
+    LogDword(WdfDeviceGetDriver(Device), L"IrqCreateStatus", (ULONG)status);
+    if (NT_SUCCESS(status))
+    {
+        LogDword(WdfDeviceGetDriver(Device), L"Stage", 3);
+    }
+    return status;
 }
 
 NTSTATUS
@@ -665,7 +702,10 @@ NTSTATUS
 OnD0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE PreviousState)
 {
     DEVICE_CONTEXT *context = DeviceGetContext(Device);
+    WDFDRIVER drv = WdfDeviceGetDriver(Device);
     NTSTATUS status;
+    NTSTATUS idStatus;
+    NTSTATUS bootStStatus;
     UCHAR bootStatus = 0;
     UCHAR deviceId[5] = { 0 };
     static const UCHAR readBootCmd[1] = { SEC_TS_READ_BOOT_STATUS };
@@ -674,6 +714,7 @@ OnD0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE PreviousState)
     UNREFERENCED_PARAMETER(PreviousState);
 
     status = SetPowerPins(context, 1u);
+    LogDword(drv, L"PwrWriteStatus", (ULONG)status);
     if (!NT_SUCCESS(status))
     {
         return status;
@@ -683,6 +724,7 @@ OnD0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE PreviousState)
     {
         status = OpenResourceHubTarget(
             Device, context->PeripheralId, GENERIC_READ | GENERIC_WRITE, &context->SpbTarget);
+        LogDword(drv, L"SpbOpenStatus", (ULONG)status);
         if (!NT_SUCCESS(status))
         {
             return status;
@@ -690,9 +732,15 @@ OnD0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE PreviousState)
     }
 
     SleepMs(20);
-    (VOID)SpbWriteRead(context, readIdCmd, sizeof(readIdCmd), deviceId, sizeof(deviceId));
-    (VOID)SpbWriteRead(context, readBootCmd, sizeof(readBootCmd), &bootStatus, sizeof(bootStatus));
+    idStatus = SpbWriteRead(context, readIdCmd, sizeof(readIdCmd), deviceId, sizeof(deviceId));
+    LogDword(drv, L"IdStatus", (ULONG)idStatus);
+    LogDword(drv, L"Id0", ((ULONG)deviceId[0]) | ((ULONG)deviceId[1] << 8) | ((ULONG)deviceId[2] << 16) | ((ULONG)deviceId[3] << 24));
+    bootStStatus = SpbWriteRead(context, readBootCmd, sizeof(readBootCmd), &bootStatus, sizeof(bootStatus));
+    LogDword(drv, L"BootStatusRet", (ULONG)bootStStatus);
+    LogDword(drv, L"BootStatusVal", (ULONG)bootStatus);
+
     status = ConfigureTouchIc(context);
+    LogDword(drv, L"SenseOnStatus", (ULONG)status);
     if (!NT_SUCCESS(status))
     {
         return status;
@@ -700,6 +748,7 @@ OnD0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE PreviousState)
 
     RtlZeroMemory(context->Contacts, sizeof(context->Contacts));
     context->Ready = TRUE;
+    LogDword(drv, L"Stage", 6);
     return STATUS_SUCCESS;
 }
 
@@ -814,15 +863,27 @@ OnDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT DeviceInit)
 
     WDF_IO_QUEUE_CONFIG_INIT(&queueConfig, WdfIoQueueDispatchManual);
     queueConfig.PowerManaged = WdfFalse;
-    return WdfIoQueueCreate(device, &queueConfig, WDF_NO_OBJECT_ATTRIBUTES, &context->ManualQueue);
+    status = WdfIoQueueCreate(device, &queueConfig, WDF_NO_OBJECT_ATTRIBUTES, &context->ManualQueue);
+    if (NT_SUCCESS(status))
+    {
+        LogDword(Driver, L"Stage", 2);
+    }
+    return status;
 }
 
 NTSTATUS
 DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
 {
     WDF_DRIVER_CONFIG config;
+    WDFDRIVER drv = NULL;
+    NTSTATUS status;
 
     WDF_DRIVER_CONFIG_INIT(&config, OnDeviceAdd);
 
-    return WdfDriverCreate(DriverObject, RegistryPath, WDF_NO_OBJECT_ATTRIBUTES, &config, WDF_NO_HANDLE);
+    status = WdfDriverCreate(DriverObject, RegistryPath, WDF_NO_OBJECT_ATTRIBUTES, &config, &drv);
+    if (NT_SUCCESS(status) && drv)
+    {
+        LogDword(drv, L"Stage", 1);
+    }
+    return status;
 }
