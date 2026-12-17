@@ -4,6 +4,8 @@
 #include <wdf.h>
 #include <SpbCx.h>
 
+#include <reshub.h>
+
 #include "Hardware.h"
 
 #define HSI2C_SOURCE_HZ               200000000u
