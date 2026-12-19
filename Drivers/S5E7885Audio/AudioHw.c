@@ -231,14 +231,18 @@ SetupDispaudAudioClocks(DEVICE_CONTEXT *Context)
     /* Open all ABOX & AXI clock gates in CMU_DISPAUD */
     OpenGateIfManual(cmu, DISPAUD_GAT_ABOX_ACLK);
     OpenGateIfManual(cmu, DISPAUD_GAT_ABOX_UAIF3);
+    OpenGateIfManual(cmu, DISPAUD_GAT_ABOX_CCLK_ASB);
     OpenGateIfManual(cmu, DISPAUD_GAT_AXI_US);
     OpenGateIfManual(cmu, DISPAUD_GAT_LHS_AXI_ABOX);
     OpenGateIfManual(cmu, DISPAUD_GAT_PERI_ACLKM);
     OpenGateIfManual(cmu, DISPAUD_GAT_PERI_ACLKS);
     OpenGateIfManual(cmu, DISPAUD_GAT_PERI_PCLK);
     OpenGateIfManual(cmu, DISPAUD_GAT_RST_AUD_BUS);
+    OpenGateIfManual(cmu, DISPAUD_GAT_RST_CPU_ACLK);
     OpenGateIfManual(cmu, DISPAUD_GAT_RST_AUD_UAIF3);
     OpenGateIfManual(cmu, DISPAUD_GAT_SMMU_ABOX);
+    OpenGateIfManual(cmu, DISPAUD_GAT_SYSREG);
+    OpenGateIfManual(cmu, DISPAUD_GAT_XIU_P);
 
     /* Program PLL_AUD = 1,179,648,000 Hz (M=45, P=1, S=0, K=24319) */
     WriteReg32(cmu, DISPAUD_PLL_AUD_LOCKTIME, 150u);
@@ -397,6 +401,7 @@ StartAboxRdma0Tone(DEVICE_CONTEXT *Context)
     ULONG physStart = Context->DmaPhys.LowPart;
     ULONG physEnd = physStart + AUDIO_DMA_BUFFER_BYTES;
     ULONG ctrl0;
+    ULONG i;
 
     if (!abox || !Context->DmaBuffer)
     {
@@ -405,10 +410,24 @@ StartAboxRdma0Tone(DEVICE_CONTEXT *Context)
 
     FillSineBuffer(Context->DmaBuffer, AUDIO_DMA_BUFFER_BYTES);
 
+    /* Power on ABOX subsystem & DRAM interface */
+    WriteReg32(abox, ABOX_SYSPOWER_CTRL, 1u);
+    for (i = 0; i < 1000u; ++i)
+    {
+        if (ReadReg32(abox, ABOX_SYSPOWER_STATUS) & 1u)
+        {
+            break;
+        }
+        KeStallExecutionProcessor(10);
+    }
+    AudioLogDword(Context->Driver, L"AboxSyspowerSts", ReadReg32(abox, ABOX_SYSPOWER_STATUS));
+    AudioLogDword(Context->Driver, L"AboxDynClkBefore", ReadReg32(abox, ABOX_DYN_CLOCK_OFF));
+    AudioLogDword(Context->Driver, L"AboxQchanBefore", ReadReg32(abox, ABOX_QCHANNEL_DISABLE));
+
     /* Route SPUS_IN0 -> SIFS0 -> UAIF3 */
     WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000002u);    /* SIFS0 output, no ASRC */
     WriteReg32(abox, ABOX_SPUS_CTRL1, 0x00000009u);    /* MIXP_FORMAT = 16b 2ch (0x09) */
-    WriteReg32(abox, ABOX_SPUS_CTRL2, 0x00000001u);    /* MIXP_FLUSH */
+    WriteReg32(abox, ABOX_CTRL_SIFS_CNT0, 0x00005FF8u);
     WriteReg32(abox, ABOX_CTRL_SIFS_CNT1, 0x00005FF8u);
     WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (1u << 12));
 
@@ -430,9 +449,11 @@ StartAboxRdma0Tone(DEVICE_CONTEXT *Context)
     WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0 | 1u); /* ENABLE */
 
     AudioLogDword(Context->Driver, L"Rdma0PhysStart", physStart);
+    AudioLogDword(Context->Driver, L"AboxUaif3StsStart", ReadReg32(abox, ABOX_UAIF3_STATUS));
     AudioLogDword(Context->Driver, L"Rdma0StatusStart", ReadReg32(abox, ABOX_RDMA0_STATUS));
     SleepMs(500);
     AudioLogDword(Context->Driver, L"Rdma0StatusAfter500ms", ReadReg32(abox, ABOX_RDMA0_STATUS));
+    AudioLogDword(Context->Driver, L"AboxUaif3StsAfter", ReadReg32(abox, ABOX_UAIF3_STATUS));
 }
 
 VOID
@@ -468,7 +489,7 @@ AudioRunStage1Bringup(DEVICE_CONTEXT *Context)
 
     if (!Context->DmaBuffer)
     {
-        high.QuadPart = 0xFFFFFFFFll;
+        high.QuadPart = 0xBFFFFFFFll;
         Context->DmaBuffer = MmAllocateContiguousMemorySpecifyCache(
             AUDIO_DMA_BUFFER_BYTES, low, high, boundary, MmNonCached);
         if (!Context->DmaBuffer)
