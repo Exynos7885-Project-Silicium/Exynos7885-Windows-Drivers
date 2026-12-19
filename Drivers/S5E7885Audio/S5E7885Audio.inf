@@ -2,8 +2,8 @@
 
 [Version]
 Signature   = "$WINDOWS NT$"
-Class       = MEDIA
-ClassGuid   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
 Provider    = %Provider%
 DriverVer   = 12/19/2026,0.1.0.0
 CatalogFile = S5E7885Audio.cat
