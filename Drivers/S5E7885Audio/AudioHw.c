@@ -402,6 +402,7 @@ StartAboxRdma0Tone(DEVICE_CONTEXT *Context)
     ULONG physEnd = physStart + AUDIO_DMA_BUFFER_BYTES;
     ULONG ctrl0;
     ULONG i;
+    ULONG st;
 
     if (!abox || !Context->DmaBuffer)
     {
@@ -424,16 +425,16 @@ StartAboxRdma0Tone(DEVICE_CONTEXT *Context)
     AudioLogDword(Context->Driver, L"AboxDynClkBefore", ReadReg32(abox, ABOX_DYN_CLOCK_OFF));
     AudioLogDword(Context->Driver, L"AboxQchanBefore", ReadReg32(abox, ABOX_QCHANNEL_DISABLE));
 
+    /* Dump SPUS/RDMA0 initial state before writing */
+    AudioLogDword(Context->Driver, L"AboxSpusCtrl0Before", ReadReg32(abox, ABOX_SPUS_CTRL0));
+    AudioLogDword(Context->Driver, L"AboxRouteCtrl0Before", ReadReg32(abox, ABOX_ROUTE_CTRL0));
+
     /* Route SPUS_IN0 -> SIFS0 -> UAIF3 */
     WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000002u);    /* SIFS0 output, no ASRC */
     WriteReg32(abox, ABOX_SPUS_CTRL1, 0x00000009u);    /* MIXP_FORMAT = 16b 2ch (0x09) */
     WriteReg32(abox, ABOX_CTRL_SIFS_CNT0, 0x00005FF8u);
     WriteReg32(abox, ABOX_CTRL_SIFS_CNT1, 0x00005FF8u);
     WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (1u << 12));
-
-    /* UAIF3: 16-bit 2ch, BCLK_POL=1, SLOT_MAX=1, SBIT_MAX=15 -> 0x0984F000 */
-    WriteReg32(abox, ABOX_UAIF3_CTRL1, 0x0984F000u);
-    WriteReg32(abox, ABOX_UAIF3_CTRL0, (1u << 2) | (1u << 0)); /* Master + SPK_ENABLE */
 
     /* RDMA0: VOL_FACTOR = 0x00800000 (1.0x gain!), ringbuf=1, format=0x09, burst=8 */
     WriteReg32(abox, ABOX_RDMA0_VOL_FACTOR, 0x00800000u);
@@ -445,15 +446,42 @@ StartAboxRdma0Tone(DEVICE_CONTEXT *Context)
 
     ctrl0 = (0x09u << 8) | (1u << 5) | (8u << 19); /* FORMAT=0x09, RINGBUF=1, BURST=8 */
     WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0);
-    WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
     WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0 | 1u); /* ENABLE */
 
+    /* UAIF3: 16-bit 2ch, BCLK_POL=1, SLOT_MAX=1, SBIT_MAX=15 -> 0x0984F000 */
+    WriteReg32(abox, ABOX_UAIF3_CTRL1, 0x0984F000u);
+    WriteReg32(abox, ABOX_UAIF3_CTRL0, (1u << 2) | (1u << 0)); /* Master + SPK_ENABLE */
+
+    /* Check whether ABOX_REMAP_MASK/ADDR or ABOX_SYSTEM_CONFIG0 affects RDMA0 bus access */
+    AudioLogDword(Context->Driver, L"AboxSysCfg0", ReadReg32(abox, ABOX_SYSTEM_CONFIG0));
+    AudioLogDword(Context->Driver, L"AboxRemapMask", ReadReg32(abox, 0x0024u));
+    AudioLogDword(Context->Driver, L"AboxRemapAddr", ReadReg32(abox, 0x0028u));
+    AudioLogDword(Context->Driver, L"AboxSpusCtrl0", ReadReg32(abox, ABOX_SPUS_CTRL0));
+    AudioLogDword(Context->Driver, L"AboxRouteCtrl0", ReadReg32(abox, ABOX_ROUTE_CTRL0));
+    AudioLogDword(Context->Driver, L"AboxRdma0Ctrl0", ReadReg32(abox, ABOX_RDMA0_CTRL0));
+    AudioLogDword(Context->Driver, L"AboxRdma0BufStr", ReadReg32(abox, ABOX_RDMA0_BUF_STR));
+    AudioLogDword(Context->Driver, L"AboxRdma0Sbank", ReadReg32(abox, 0x1020u));
     AudioLogDword(Context->Driver, L"Rdma0PhysStart", physStart);
     AudioLogDword(Context->Driver, L"AboxUaif3StsStart", ReadReg32(abox, ABOX_UAIF3_STATUS));
     AudioLogDword(Context->Driver, L"Rdma0StatusStart", ReadReg32(abox, ABOX_RDMA0_STATUS));
     SleepMs(500);
-    AudioLogDword(Context->Driver, L"Rdma0StatusAfter500ms", ReadReg32(abox, ABOX_RDMA0_STATUS));
+    st = ReadReg32(abox, ABOX_RDMA0_STATUS);
+    AudioLogDword(Context->Driver, L"Rdma0StatusAfter500ms", st);
     AudioLogDword(Context->Driver, L"AboxUaif3StsAfter", ReadReg32(abox, ABOX_UAIF3_STATUS));
+
+    /* If SIFS0 did not advance RDMA0, test SIFS1 (MIXP) route and explicit SBANK */
+    if ((st & 0x1FFFFFFFu) == 0u)
+    {
+        /* Try setting SBANK_RDMA0 = 4096 (0x1000) or 16 in case SBANK=0 starves RDMA0 */
+        WriteReg32(abox, 0x1020u, 0x00000010u);
+        WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000000u); /* SIFS1 (MIXP) */
+        WriteReg32(abox, ABOX_SPUS_CTRL2, 0x00000001u); /* MIXP_FLUSH */
+        WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (2u << 12));
+        WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
+        SleepMs(500);
+        AudioLogDword(Context->Driver, L"Rdma0StatusSifs1", ReadReg32(abox, ABOX_RDMA0_STATUS));
+        AudioLogDword(Context->Driver, L"AboxRdma0SbankAfter", ReadReg32(abox, 0x1020u));
+    }
 }
 
 VOID
