@@ -60,23 +60,34 @@
 
 #define DISPAUD_GAT_ABOX_ACLK       0x200Cu
 #define DISPAUD_GAT_ABOX_UAIF3      0x201Cu
+#define DISPAUD_GAT_ABOX_CCLK_ASB   0x2020u
 #define DISPAUD_GAT_AXI_US          0x206Cu
 #define DISPAUD_GAT_LHS_AXI_ABOX    0x2088u
 #define DISPAUD_GAT_PERI_ACLKM      0x2090u
 #define DISPAUD_GAT_PERI_ACLKS      0x2094u
 #define DISPAUD_GAT_PERI_PCLK       0x2098u
 #define DISPAUD_GAT_RST_AUD_BUS     0x20ACu
+#define DISPAUD_GAT_RST_CPU_ACLK    0x20B0u
 #define DISPAUD_GAT_RST_AUD_UAIF3   0x20C4u
 #define DISPAUD_GAT_SMMU_ABOX       0x20D0u
+#define DISPAUD_GAT_SYSREG          0x20DCu
+#define DISPAUD_GAT_XIU_P           0x20E4u
 
 /* ABOX (0x14A50000) offsets */
+#define ABOX_SYSPOWER_CTRL          0x0010u
+#define ABOX_SYSPOWER_STATUS        0x0014u
+#define ABOX_SYSTEM_CONFIG0         0x0020u
+#define ABOX_DYN_CLOCK_OFF          0x0034u
+#define ABOX_QCHANNEL_DISABLE       0x0038u
 #define ABOX_ROUTE_CTRL0            0x0040u
 #define ABOX_SPUS_CTRL0             0x0200u
 #define ABOX_SPUS_CTRL1             0x0204u
 #define ABOX_SPUS_CTRL2             0x0208u
+#define ABOX_CTRL_SIFS_CNT0         0x0280u
 #define ABOX_CTRL_SIFS_CNT1         0x0284u
 #define ABOX_UAIF3_CTRL0            0x0530u
 #define ABOX_UAIF3_CTRL1            0x0534u
+#define ABOX_UAIF3_STATUS           0x053Cu
 
 /* ABOX RDMA0 (0x14A51000) offsets */
 #define ABOX_RDMA0_CTRL0            0x1000u
