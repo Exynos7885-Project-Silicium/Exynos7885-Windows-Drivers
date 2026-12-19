@@ -1,1 +1,53 @@
+;Copyright (c) 2026 Exynos7885 Project Silicium Contributors
 
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = MEDIA
+ClassGuid   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/19/2026,0.1.0.0
+CatalogFile = S5E7885Audio.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %Disk%,,,""
+
+[SourceDisksFiles]
+S5E7885Audio.sys = 1
+
+[Manufacturer]
+%Manufacturer% = Standard,NTARM64.10.0...16299
+
+[Standard.NTARM64.10.0...16299]
+%DeviceDesc% = S5E7885Audio,ACPI\EXNS788A
+
+[S5E7885Audio.NT]
+CopyFiles = CopyDriver
+
+[CopyDriver]
+S5E7885Audio.sys
+
+[S5E7885Audio.NT.Services]
+AddService = S5E7885Audio,0x00000002,S5E7885Audio_Service
+
+[S5E7885Audio_Service]
+DisplayName   = %DeviceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\S5E7885Audio.sys
+
+[S5E7885Audio.NT.Wdf]
+KmdfService = S5E7885Audio,S5E7885Audio_Wdf
+
+[S5E7885Audio_Wdf]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+Provider     = "Project Silicium"
+Manufacturer = "Samsung"
+DeviceDesc   = "Samsung Exynos 7885 Audio (Stage 1 Bringup)"
+Disk         = "Exynos 7885 Audio Driver"
