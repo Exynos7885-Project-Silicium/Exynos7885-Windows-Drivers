@@ -339,6 +339,17 @@ public:
                 KeFlushQueuedDpcs();
                 m_TimerActive = FALSE;
             }
+            if (m_Buffer && m_BufferSize >= 4u)
+            {
+                PULONG p = (PULONG)m_Buffer;
+                ULONG count = m_BufferSize / 4u;
+                ULONG found = 0;
+                for (ULONG k = 0; k < count; ++k)
+                {
+                    if (p[k] != 0u) { found = p[k]; break; }
+                }
+                AudioHwLogDword(L"Stage2SampleNonZero", found);
+            }
             AudioHwStopStream(m_Hw);
         }
 
