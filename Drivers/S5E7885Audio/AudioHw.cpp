@@ -397,6 +397,7 @@ NTSTATUS AudioHwStartStream(
     if (alignedPeriod < 64u) alignedPeriod = 64u;
     if (alignedPeriod > 65520u) alignedPeriod = 65520u;
 
+    WriteReg32(abox, 0x1020u, 0x00000040u);
     WriteReg32(abox, ABOX_RDMA0_VOL_FACTOR, 0x00800000u);
     WriteReg32(abox, ABOX_RDMA0_VOL_CHANGE, 0x00000000u);
     WriteReg32(abox, ABOX_RDMA0_BUF_STR, PhysStart);
