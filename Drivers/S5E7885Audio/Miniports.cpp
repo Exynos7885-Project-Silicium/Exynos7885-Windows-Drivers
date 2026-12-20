@@ -162,20 +162,6 @@ public:
         }
     }
 
-    STDMETHODIMP NonDelegatingQueryInterface(_In_ REFIID Interface, _COM_Outptr_ PVOID *Object)
-    {
-        if (IsEqualGUIDAligned(Interface, IID_IUnknown) ||
-            IsEqualGUIDAligned(Interface, IID_IMiniportWaveRTStream) ||
-            IsEqualGUIDAligned(Interface, IID_IMiniportWaveRTStreamNotification))
-        {
-            *Object = (PVOID)(PMINIPORTWAVERTSTREAMNOTIFICATION)this;
-            ((PUNKNOWN)*Object)->AddRef();
-            return STATUS_SUCCESS;
-        }
-        *Object = NULL;
-        return STATUS_INVALID_PARAMETER;
-    }
-
     STDMETHODIMP_(NTSTATUS) AllocateAudioBuffer(
         _In_ ULONG RequestedSize,
         _Out_ PMDL *AudioBufferMdl,
@@ -350,6 +336,20 @@ VOID CMiniportWaveRTStream::DpcRoutine(
     }
 }
 
+STDMETHODIMP CMiniportWaveRTStream::NonDelegatingQueryInterface(_In_ REFIID Interface, _COM_Outptr_ PVOID *Object)
+{
+    if (IsEqualGUIDAligned(Interface, IID_IUnknown) ||
+        IsEqualGUIDAligned(Interface, IID_IMiniportWaveRTStream) ||
+        IsEqualGUIDAligned(Interface, IID_IMiniportWaveRTStreamNotification))
+    {
+        *Object = (PVOID)(PMINIPORTWAVERTSTREAMNOTIFICATION)this;
+        ((PUNKNOWN)*Object)->AddRef();
+        return STATUS_SUCCESS;
+    }
+    *Object = NULL;
+    return STATUS_INVALID_PARAMETER;
+}
+
 /* ============================================================================
  * WaveRT Miniport
  * ============================================================================ */
@@ -376,20 +376,6 @@ public:
             m_Port->Release();
             m_Port = NULL;
         }
-    }
-
-    STDMETHODIMP NonDelegatingQueryInterface(_In_ REFIID Interface, _COM_Outptr_ PVOID *Object)
-    {
-        if (IsEqualGUIDAligned(Interface, IID_IUnknown) ||
-            IsEqualGUIDAligned(Interface, IID_IMiniport) ||
-            IsEqualGUIDAligned(Interface, IID_IMiniportWaveRT))
-        {
-            *Object = (PVOID)(PMINIPORTWAVERT)this;
-            ((PUNKNOWN)*Object)->AddRef();
-            return STATUS_SUCCESS;
-        }
-        *Object = NULL;
-        return STATUS_INVALID_PARAMETER;
     }
 
     STDMETHODIMP_(NTSTATUS) GetDescription(_Out_ PPCFILTER_DESCRIPTOR *Description)
@@ -564,20 +550,6 @@ public:
         }
     }
 
-    STDMETHODIMP NonDelegatingQueryInterface(_In_ REFIID Interface, _COM_Outptr_ PVOID *Object)
-    {
-        if (IsEqualGUIDAligned(Interface, IID_IUnknown) ||
-            IsEqualGUIDAligned(Interface, IID_IMiniport) ||
-            IsEqualGUIDAligned(Interface, IID_IMiniportTopology))
-        {
-            *Object = (PVOID)(PMINIPORTTOPOLOGY)this;
-            ((PUNKNOWN)*Object)->AddRef();
-            return STATUS_SUCCESS;
-        }
-        *Object = NULL;
-        return STATUS_INVALID_PARAMETER;
-    }
-
     STDMETHODIMP_(NTSTATUS) GetDescription(_Out_ PPCFILTER_DESCRIPTOR *Description)
     {
         *Description = &G_TopoFilterDescriptor;
@@ -686,6 +658,34 @@ static NTSTATUS TopoPropertyHandler(_In_ PPCPROPERTY_REQUEST PropertyRequest)
         }
     }
 
+    return STATUS_INVALID_PARAMETER;
+}
+
+STDMETHODIMP CMiniportWaveRT::NonDelegatingQueryInterface(_In_ REFIID Interface, _COM_Outptr_ PVOID *Object)
+{
+    if (IsEqualGUIDAligned(Interface, IID_IUnknown) ||
+        IsEqualGUIDAligned(Interface, IID_IMiniport) ||
+        IsEqualGUIDAligned(Interface, IID_IMiniportWaveRT))
+    {
+        *Object = (PVOID)(PMINIPORTWAVERT)this;
+        ((PUNKNOWN)*Object)->AddRef();
+        return STATUS_SUCCESS;
+    }
+    *Object = NULL;
+    return STATUS_INVALID_PARAMETER;
+}
+
+STDMETHODIMP CMiniportTopology::NonDelegatingQueryInterface(_In_ REFIID Interface, _COM_Outptr_ PVOID *Object)
+{
+    if (IsEqualGUIDAligned(Interface, IID_IUnknown) ||
+        IsEqualGUIDAligned(Interface, IID_IMiniport) ||
+        IsEqualGUIDAligned(Interface, IID_IMiniportTopology))
+    {
+        *Object = (PVOID)(PMINIPORTTOPOLOGY)this;
+        ((PUNKNOWN)*Object)->AddRef();
+        return STATUS_SUCCESS;
+    }
+    *Object = NULL;
     return STATUS_INVALID_PARAMETER;
 }
 
