@@ -400,6 +400,9 @@ NTSTATUS AudioHwStartStream(
     SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, Ctx->AmpMuted ? 0x01u : 0x00u);
 
     Ctx->StreamRunning = TRUE;
+    AudioHwLogDword(L"Stage2LastPhys", PhysStart);
+    AudioHwLogDword(L"Stage2LastBufBytes", BufferBytes);
+    AudioHwLogDword(L"Stage2LastRdmaSts", ReadReg32(abox, ABOX_RDMA0_STATUS));
     return STATUS_SUCCESS;
 }
 
@@ -453,6 +456,24 @@ VOID AudioHwSetVolume(_Inout_ AUDIO_HW_CTX *Ctx, _In_ LONG DbFixed)
     if (Ctx->SpbDeviceObject && Ctx->StreamRunning)
     {
         SmaWriteReg(Ctx, SMA1301_REG_SPK_VOL, Ctx->AmpVolumeReg);
+    }
+}
+
+VOID AudioHwLogDword(_In_ PCWSTR Name, _In_ ULONG Value)
+{
+    HANDLE hKey = NULL;
+    OBJECT_ATTRIBUTES oa;
+    UNICODE_STRING keyPath, valName;
+
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL) return;
+
+    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Services\\S5E7885Audio\\Parameters");
+    InitializeObjectAttributes(&oa, &keyPath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    if (NT_SUCCESS(ZwCreateKey(&hKey, KEY_SET_VALUE, &oa, 0, NULL, REG_OPTION_NON_VOLATILE, NULL)))
+    {
+        RtlInitUnicodeString(&valName, Name);
+        (VOID)ZwSetValueKey(hKey, &valName, 0, REG_DWORD, &Value, sizeof(Value));
+        ZwClose(hKey);
     }
 }
 
