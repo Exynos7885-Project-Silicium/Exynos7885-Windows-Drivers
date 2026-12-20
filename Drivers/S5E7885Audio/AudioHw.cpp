@@ -343,7 +343,7 @@ NTSTATUS AudioHwInit(
         return status;
     }
 
-    /* Boot-time 500ms Stage 1 sanity beep to verify hardware path */
+    /* Boot-time exact Stage 1 sanity beep (1000ms) */
     {
         PHYSICAL_ADDRESS low = { 0 }, high = { 0 }, boundary = { 0 };
         high.QuadPart = 0xBFFFFFFFll;
@@ -363,10 +363,43 @@ NTSTATUS AudioHwInit(
             SHORT *s = (SHORT *)beepBuf;
             for (ULONG k = 0; k < 4096u; ++k) { SHORT v = kSine[k & 63u]; s[k * 2u] = v; s[k * 2u + 1u] = v; }
             PHYSICAL_ADDRESS pa = MmGetPhysicalAddress(beepBuf);
-            LARGE_INTEGER d; d.QuadPart = -5000000ll;
-            AudioHwStartStream(Ctx, pa.LowPart, 16384u, 4096u);
-            KeDelayExecutionThread(KernelMode, FALSE, &d);
-            AudioHwStopStream(Ctx);
+            PUCHAR abox = Ctx->AboxVa;
+            ULONG ctrl0 = (0x09u << 8) | (1u << 5) | (4u << 16) | (8u << 19);
+            LARGE_INTEGER d500; d500.QuadPart = -5000000ll;
+            LARGE_INTEGER d1000; d1000.QuadPart = -10000000ll;
+
+            SmaUpdateBits(Ctx, SMA1301_REG_SYSTEM_CTRL, 0x01u, 0x01u);
+            SmaWriteReg(Ctx, SMA1301_REG_SYSTEM_CTRL1, 0x04u);
+            SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, 0x00u);
+
+            WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000002u);
+            WriteReg32(abox, ABOX_SPUS_CTRL1, 0x00000009u);
+            WriteReg32(abox, ABOX_CTRL_SIFS_CNT0, 0x00005FF8u);
+            WriteReg32(abox, ABOX_CTRL_SIFS_CNT1, 0x00005FF8u);
+            WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (1u << 12));
+            WriteReg32(abox, 0x1020u, 0x00000040u);
+            WriteReg32(abox, ABOX_RDMA0_VOL_FACTOR, 0x00800000u);
+            WriteReg32(abox, ABOX_RDMA0_VOL_CHANGE, 0x00000000u);
+            WriteReg32(abox, ABOX_RDMA0_BUF_STR, pa.LowPart);
+            WriteReg32(abox, ABOX_RDMA0_BUF_END, pa.LowPart + 16384u);
+            WriteReg32(abox, ABOX_RDMA0_STR_POINT, pa.LowPart);
+            WriteReg32(abox, ABOX_RDMA0_BUF_OFFSET, 4096u);
+            WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0);
+            WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0 | 1u);
+            WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
+            WriteReg32(abox, ABOX_UAIF3_CTRL1, 0x0984F000u);
+            WriteReg32(abox, ABOX_UAIF3_CTRL0, (1u << 2) | (1u << 0));
+            KeDelayExecutionThread(KernelMode, FALSE, &d500);
+
+            WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000000u);
+            WriteReg32(abox, 0x0208u, 0x00000001u);
+            WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (2u << 12));
+            WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
+            KeDelayExecutionThread(KernelMode, FALSE, &d1000);
+
+            SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, 0x01u);
+            WriteReg32(abox, ABOX_RDMA0_CTRL0, ReadReg32(abox, ABOX_RDMA0_CTRL0) & ~1u);
+            WriteReg32(abox, ABOX_UAIF3_CTRL0, 0u);
             MmFreeContiguousMemorySpecifyCache(beepBuf, 16384u, MmNonCached);
         }
     }
@@ -446,8 +479,7 @@ NTSTATUS AudioHwStartStream(
     WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
 
     WriteReg32(abox, ABOX_UAIF3_CTRL0, (1u << 2) | (1u << 0));
-    WriteReg32(abox, 0x0208u, 0x00000001u); /* MIXP_FLUSH */
-    WriteReg32(abox, 0x0208u, 0x00000000u);
+    WriteReg32(abox, 0x0208u, 0x00000001u);
     WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
 
     Ctx->StreamRunning = TRUE;
