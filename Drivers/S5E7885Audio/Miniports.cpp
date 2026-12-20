@@ -186,7 +186,7 @@ public:
         }
 
         allocSize = (RequestedSize + PAGE_SIZE - 1u) & ~(PAGE_SIZE - 1u);
-        if (allocSize < 16384u) allocSize = 16384u;
+        if (allocSize < PAGE_SIZE) allocSize = PAGE_SIZE;
         if (allocSize > 65536u) allocSize = 65536u;
 
         high.QuadPart = 0xBFFFFFFFll;
