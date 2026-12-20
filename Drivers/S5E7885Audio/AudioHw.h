@@ -154,6 +154,9 @@ ULONG AudioHwGetRdmaPos(
     _In_ AUDIO_HW_CTX *Ctx,
     _In_ ULONG BufferBytes);
 
+extern PDEVICE_OBJECT G_AudioDeviceObject;
+
 VOID AudioHwSetVolume(_Inout_ AUDIO_HW_CTX *Ctx, _In_ LONG DbFixed);
 VOID AudioHwSetMute(_Inout_ AUDIO_HW_CTX *Ctx, _In_ BOOLEAN Mute);
 VOID AudioHwLogDword(_In_ PCWSTR Name, _In_ ULONG Value);
+ULONG AudioHwReadReg(_In_ AUDIO_HW_CTX *Ctx, _In_ ULONG Offset);
