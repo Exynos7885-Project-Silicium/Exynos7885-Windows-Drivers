@@ -2,10 +2,10 @@
 
 [Version]
 Signature   = "$WINDOWS NT$"
-Class       = System
-ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Class       = MEDIA
+ClassGuid   = {4d36e96c-e325-11ce-bfc1-08002be10318}
 Provider    = %Provider%
-DriverVer   = 12/19/2026,0.1.0.0
+DriverVer   = 12/20/2026,0.2.0.0
 CatalogFile = S5E7885Audio.cat
 PnpLockdown = 1
 
@@ -25,10 +25,41 @@ S5E7885Audio.sys = 1
 %DeviceDesc% = S5E7885Audio,ACPI\EXNS788A
 
 [S5E7885Audio.NT]
+Include   = ks.inf, wdmaudio.inf
+Needs     = KS.Registration, WDMAUDIO.Registration
 CopyFiles = CopyDriver
+AddReg    = S5E7885Audio.AddReg
 
 [CopyDriver]
 S5E7885Audio.sys
+
+[S5E7885Audio.AddReg]
+HKR,,AssociatedFilters,,"wdmaud,swmidi,redbook"
+HKR,,Driver,,S5E7885Audio.sys
+HKR,Drivers,SubClasses,,"wave,mixer"
+HKR,Drivers\wave\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\mixer\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\wave\wdmaud.drv,Description,,%DeviceDesc%
+HKR,Drivers\mixer\wdmaud.drv,Description,,%DeviceDesc%
+
+[S5E7885Audio.NT.Interfaces]
+AddInterface = %KSCATEGORY_AUDIO%,%KSNAME_Wave%,Audio.Interface.Wave
+AddInterface = %KSCATEGORY_RENDER%,%KSNAME_Wave%,Audio.Interface.Wave
+AddInterface = %KSCATEGORY_AUDIO%,%KSNAME_Topology%,Audio.Interface.Topology
+AddInterface = %KSCATEGORY_TOPOLOGY%,%KSNAME_Topology%,Audio.Interface.Topology
+
+[Audio.Interface.Wave]
+AddReg = Audio.Interface.Wave.AddReg
+
+[Audio.Interface.Wave.AddReg]
+HKR,,FriendlyName,,%WaveFriendlyName%
+HKR,,CLSID,,%Proxy.CLSID%
+
+[Audio.Interface.Topology]
+AddReg = Audio.Interface.Topology.AddReg
+
+[Audio.Interface.Topology.AddReg]
+HKR,,FriendlyName,,%TopoFriendlyName%
 
 [S5E7885Audio.NT.Services]
 AddService = S5E7885Audio,0x00000002,S5E7885Audio_Service
@@ -40,14 +71,16 @@ StartType     = 3
 ErrorControl  = 1
 ServiceBinary = %13%\S5E7885Audio.sys
 
-[S5E7885Audio.NT.Wdf]
-KmdfService = S5E7885Audio,S5E7885Audio_Wdf
-
-[S5E7885Audio_Wdf]
-KmdfLibraryVersion = $KMDFVERSION$
-
 [Strings]
-Provider     = "Project Silicium"
-Manufacturer = "Samsung"
-DeviceDesc   = "Samsung Exynos 7885 Audio (Stage 1 Bringup)"
-Disk         = "Exynos 7885 Audio Driver"
+Provider         = "Project Silicium"
+Manufacturer     = "Samsung"
+DeviceDesc       = "Samsung Exynos 7885 Audio (ABOX)"
+Disk             = "Exynos 7885 Audio Driver"
+WaveFriendlyName = "Exynos 7885 Speaker Wave"
+TopoFriendlyName = "Exynos 7885 Speaker Mixer"
+Proxy.CLSID      = "{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+KSCATEGORY_AUDIO    = "{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+KSCATEGORY_RENDER   = "{65E8773E-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_TOPOLOGY = "{DDA54A40-1E4C-11D1-A050-405705C10000}"
+KSNAME_Wave         = "Wave"
+KSNAME_Topology     = "Topology"
