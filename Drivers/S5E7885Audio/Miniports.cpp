@@ -117,6 +117,8 @@ static PCFILTER_DESCRIPTOR G_WaveFilterDescriptor =
  * WaveRT Stream
  * ============================================================================ */
 
+static VOID FillSineDiag(_Out_writes_bytes_(ByteLen) PVOID Buffer, _In_ ULONG ByteLen);
+
 class CMiniportWaveRTStream :
     public IMiniportWaveRTStreamNotification,
     public CUnknown
