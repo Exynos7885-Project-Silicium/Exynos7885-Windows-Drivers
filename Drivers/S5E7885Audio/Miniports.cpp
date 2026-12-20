@@ -163,7 +163,7 @@ public:
         SetState(KSSTATE_STOP);
         if (m_Buffer)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
             m_Buffer = NULL;
         }
     }
@@ -181,7 +181,7 @@ public:
 
         if (m_Buffer)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
             m_Buffer = NULL;
         }
 
@@ -191,7 +191,7 @@ public:
 
         high.QuadPart = 0xBFFFFFFFll;
         m_Buffer = MmAllocateContiguousMemorySpecifyCache(
-            allocSize, low, high, boundary, MmNonCached);
+            allocSize, low, high, boundary, MmWriteCombined);
         if (!m_Buffer) return STATUS_INSUFFICIENT_RESOURCES;
 
         RtlZeroMemory(m_Buffer, allocSize);
@@ -201,7 +201,7 @@ public:
         mdl = IoAllocateMdl(m_Buffer, allocSize, FALSE, FALSE, NULL);
         if (!mdl)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
             m_Buffer = NULL;
             return STATUS_INSUFFICIENT_RESOURCES;
         }
@@ -210,7 +210,7 @@ public:
         *AudioBufferMdl = mdl;
         *ActualSize = allocSize;
         *OffsetFromFirstPage = 0;
-        *CacheType = MmNonCached;
+        *CacheType = MmWriteCombined;
         return STATUS_SUCCESS;
     }
 
@@ -220,7 +220,7 @@ public:
         if (AudioBufferMdl) IoFreeMdl(AudioBufferMdl);
         if (m_Buffer)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
             m_Buffer = NULL;
             m_BufferSize = 0;
         }
