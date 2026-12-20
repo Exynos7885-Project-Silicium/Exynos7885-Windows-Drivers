@@ -155,3 +155,4 @@ ULONG AudioHwGetRdmaPos(
 
 VOID AudioHwSetVolume(_Inout_ AUDIO_HW_CTX *Ctx, _In_ LONG DbFixed);
 VOID AudioHwSetMute(_Inout_ AUDIO_HW_CTX *Ctx, _In_ BOOLEAN Mute);
+VOID AudioHwLogDword(_In_ PCWSTR Name, _In_ ULONG Value);
