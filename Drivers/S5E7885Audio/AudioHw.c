@@ -214,6 +214,14 @@ SetupPlatformClocksAndPins(DEVICE_CONTEXT *Context)
             WritePhys32(EXYNOS_SMMU_ABOX_PHYS, v & ~1u);
         }
     }
+    if (ReadPhys32(EXYNOS_SMMU_ABOX_PHYS + 0x10u, &v))
+    {
+        AudioLogDword(Context->Driver, L"SmmuAboxSts10", v);
+    }
+    if (ReadPhys32(EXYNOS_SMMU_ABOX_PHYS + 0x20u, &v))
+    {
+        AudioLogDword(Context->Driver, L"SmmuAboxSts20", v);
+    }
 }
 
 static NTSTATUS
@@ -427,6 +435,10 @@ StartAboxRdma0Tone(DEVICE_CONTEXT *Context)
     AudioLogDword(Context->Driver, L"AboxDynClkBefore", ReadReg32(abox, ABOX_DYN_CLOCK_OFF));
     AudioLogDword(Context->Driver, L"AboxQchanBefore", ReadReg32(abox, ABOX_QCHANNEL_DISABLE));
 
+    /* Disable Q-channel clock gating so ABOX AXI/DMA clocks stay active */
+    WriteReg32(abox, ABOX_QCHANNEL_DISABLE, 0x7FFFFFFFu);
+    AudioLogDword(Context->Driver, L"AboxQchanAfter", ReadReg32(abox, ABOX_QCHANNEL_DISABLE));
+
     /* Route SPUS_IN0 -> SIFS0 -> UAIF3 */
     WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000002u);    /* SIFS0 output, no ASRC */
     WriteReg32(abox, ABOX_SPUS_CTRL1, 0x00000009u);    /* MIXP_FORMAT = 16b 2ch (0x09) */
@@ -444,9 +456,10 @@ StartAboxRdma0Tone(DEVICE_CONTEXT *Context)
     WriteReg32(abox, ABOX_RDMA0_STR_POINT, physStart);
     WriteReg32(abox, ABOX_RDMA0_BUF_OFFSET, AUDIO_DMA_PERIOD_BYTES);
 
-    ctrl0 = (0x09u << 8) | (1u << 5) | (8u << 19); /* FORMAT=0x09, RINGBUF=1, BURST=8 */
+    ctrl0 = (0x09u << 8) | (1u << 5) | (4u << 16) | (8u << 19); /* FORMAT=0x09, RINGBUF=1, BURST_LEN=4, BURST=8 */
     WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0);
     WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0 | 1u); /* ENABLE */
+    WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u); /* RESTART / TRIGGER */
 
     /* UAIF3: 16-bit 2ch, BCLK_POL=1, SLOT_MAX=1, SBIT_MAX=15 -> 0x0984F000 */
     WriteReg32(abox, ABOX_UAIF3_CTRL1, 0x0984F000u);
@@ -459,6 +472,9 @@ StartAboxRdma0Tone(DEVICE_CONTEXT *Context)
     AudioLogDword(Context->Driver, L"AboxRouteCtrl0", ReadReg32(abox, ABOX_ROUTE_CTRL0));
     AudioLogDword(Context->Driver, L"AboxRdma0Ctrl0", ReadReg32(abox, ABOX_RDMA0_CTRL0));
     AudioLogDword(Context->Driver, L"AboxRdma0BufStr", ReadReg32(abox, ABOX_RDMA0_BUF_STR));
+    AudioLogDword(Context->Driver, L"AboxRdma0BufEnd", ReadReg32(abox, ABOX_RDMA0_BUF_END));
+    AudioLogDword(Context->Driver, L"AboxRdma0BufOff", ReadReg32(abox, ABOX_RDMA0_BUF_OFFSET));
+    AudioLogDword(Context->Driver, L"AboxRdma0VolFac", ReadReg32(abox, ABOX_RDMA0_VOL_FACTOR));
     AudioLogDword(Context->Driver, L"AboxRdma0Sbank", ReadReg32(abox, 0x1020u));
     AudioLogDword(Context->Driver, L"Rdma0PhysStart", physStart);
     AudioLogDword(Context->Driver, L"AboxUaif3StsStart", ReadReg32(abox, ABOX_UAIF3_STATUS));
