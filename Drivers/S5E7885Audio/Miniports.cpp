@@ -335,8 +335,9 @@ public:
             m_NonZeroSample = 0;
             m_DpcCount = 0;
             m_DiagLogged = FALSE;
-            m_StartQpc = KeQueryPerformanceCounter(&m_QpcFreq);
+            ExSetTimerResolution(10000, TRUE);
             AudioHwStartStream(m_Hw, m_PhysAddr.LowPart, m_BufferSize, periodBytes);
+            m_StartQpc = KeQueryPerformanceCounter(&m_QpcFreq);
             due.QuadPart = -(LONGLONG)periodMs * 10000ll;
             m_TimerActive = TRUE;
             KeSetTimerEx(&m_Timer, due, (LONG)periodMs, &m_Dpc);
@@ -360,6 +361,7 @@ public:
             }
             AudioHwLogDword(L"Stage2SampleNonZero", m_NonZeroSample);
             AudioHwStopStream(m_Hw);
+            ExSetTimerResolution(0, FALSE);
         }
 
         m_State = State;
