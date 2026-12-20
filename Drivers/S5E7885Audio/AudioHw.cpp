@@ -376,7 +376,6 @@ NTSTATUS AudioHwStartStream(
     ULONG ctrl0;
     ULONG alignedPeriod;
     ULONG i;
-    LARGE_INTEGER delay;
 
     if (!abox || !PhysStart || !BufferBytes) return STATUS_INVALID_PARAMETER;
 
@@ -421,10 +420,6 @@ NTSTATUS AudioHwStartStream(
     AudioHwLogDword(L"Stage2LastPhys", PhysStart);
     AudioHwLogDword(L"Stage2LastBufBytes", BufferBytes);
     AudioHwLogDword(L"Stage2LastRdmaSts", ReadReg32(abox, ABOX_RDMA0_STATUS));
-    delay.QuadPart = -200000ll; /* 20 ms */
-    KeDelayExecutionThread(KernelMode, FALSE, &delay);
-    AudioHwLogDword(L"Stage2RdmaSts20ms", ReadReg32(abox, ABOX_RDMA0_STATUS));
-    AudioHwLogDword(L"Stage2Uaif3Sts20ms", ReadReg32(abox, ABOX_UAIF3_STATUS));
     return STATUS_SUCCESS;
 }
 
