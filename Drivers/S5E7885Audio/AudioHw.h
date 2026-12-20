@@ -1,24 +1,14 @@
 #pragma once
 
 #include <ntddk.h>
-#include <wdf.h>
 #include <ntstrsafe.h>
 #include <spb.h>
 #define RESHUB_USE_HELPER_ROUTINES
 #include <reshub.h>
 
-/*
- * Physical base addresses (Exynos 7885 / SM-A105F)
- * Exposed in ACPI _CRS on ACPI\EXNS788A or mapped for platform bringup.
- */
+/* Physical base addresses (Exynos 7885 / SM-A105F) */
 #define EXYNOS_ABOX_PHYS            0x14A50000ull
 #define EXYNOS_ABOX_SIZE            0x00003000u
-
-#define EXYNOS_ABOX_GICD_PHYS       0x14AF1000ull
-#define EXYNOS_ABOX_GICD_SIZE       0x00001000u
-
-#define EXYNOS_ABOX_GICC_PHYS       0x14AF2000ull
-#define EXYNOS_ABOX_GICC_SIZE       0x00001004u
 
 #define EXYNOS_CMU_DISPAUD_PHYS     0x14800000ull
 #define EXYNOS_CMU_DISPAUD_SIZE     0x00004000u
@@ -33,14 +23,12 @@
 /* PMU offsets */
 #define PMU_ABOX_OPTION_OFF         0x1308u
 #define PMU_PAD_RET_ABOX_OPT_OFF    0x3048u
-#define PMU_PD_DISPAUD_CFG_OFF      0x4020u
-#define PMU_PD_DISPAUD_STS_OFF      0x4024u
 
-/* PINCTRL_PERI (0x139B0000) GPP3 (I2C3: gpp3-0 SDA, gpp3-1 SCL) */
+/* PINCTRL_PERI (0x139B0000) GPP3 */
 #define GPP3_CON_OFF                0x0080u
 #define GPP3_PUD_OFF                0x0088u
 
-/* PINCTRL_DISPAUD (0x148F0000) GPB2 (UAIF3: gpb2-0..3) */
+/* PINCTRL_DISPAUD (0x148F0000) GPB2 */
 #define GPB2_CON_OFF                0x0040u
 #define GPB2_PUD_OFF                0x0048u
 
@@ -76,18 +64,14 @@
 /* ABOX (0x14A50000) offsets */
 #define ABOX_SYSPOWER_CTRL          0x0010u
 #define ABOX_SYSPOWER_STATUS        0x0014u
-#define ABOX_SYSTEM_CONFIG0         0x0020u
-#define ABOX_DYN_CLOCK_OFF          0x0034u
 #define ABOX_QCHANNEL_DISABLE       0x0038u
 #define ABOX_ROUTE_CTRL0            0x0040u
 #define ABOX_SPUS_CTRL0             0x0200u
 #define ABOX_SPUS_CTRL1             0x0204u
-#define ABOX_SPUS_CTRL2             0x0208u
 #define ABOX_CTRL_SIFS_CNT0         0x0280u
 #define ABOX_CTRL_SIFS_CNT1         0x0284u
 #define ABOX_UAIF3_CTRL0            0x0530u
 #define ABOX_UAIF3_CTRL1            0x0534u
-#define ABOX_UAIF3_STATUS           0x053Cu
 
 /* ABOX RDMA0 (0x14A51000) offsets */
 #define ABOX_RDMA0_CTRL0            0x1000u
@@ -103,15 +87,12 @@
 /* SMA1301 registers */
 #define SMA1301_REG_SYSTEM_CTRL     0x00u
 #define SMA1301_REG_INPUT1_CTRL1    0x01u
-#define SMA1301_REG_INPUT1_CTRL2    0x02u
 #define SMA1301_REG_INPUT1_CTRL3    0x03u
 #define SMA1301_REG_SPK_VOL         0x0Au
 #define SMA1301_REG_MUTE_VOL_CTRL   0x0Eu
 #define SMA1301_REG_SYSTEM_CTRL1    0x10u
 #define SMA1301_REG_SYSTEM_CTRL2    0x11u
-#define SMA1301_REG_SYSTEM_CTRL3    0x12u
 #define SMA1301_REG_MODULATOR       0x14u
-#define SMA1301_REG_TONE_FINE_VOL   0x2Cu
 #define SMA1301_REG_CLK_MON         0x37u
 #define SMA1301_REG_BOOST_CTRL1     0x3Bu
 #define SMA1301_REG_BOOST_CTRL2     0x3Cu
@@ -132,32 +113,45 @@
 #define SMA1301_REG_DEVICE_INFO     0xFFu
 
 #define SMA1301_DEVICE_ID_VALUE     0x0Au
-#define SMA1301_DEFAULT_VOL         0x32u /* 0 dB from a10_fdt.dtb */
+#define SMA1301_DEFAULT_VOL         0x32u /* 0 dB */
 
-/* 48 kHz, 16-bit stereo: 192000 bytes/sec. 160 ms ring buffer = 30720 bytes (16B aligned) */
-#define AUDIO_DMA_BUFFER_BYTES      30720u
-#define AUDIO_DMA_PERIOD_BYTES      3840u /* 20 ms */
-
-typedef struct
+typedef struct _AUDIO_HW_CTX
 {
-    WDFDEVICE Device;
-    WDFDRIVER Driver;
-
-    LARGE_INTEGER SpbConnectionId;
-    BOOLEAN HasSpb;
-    WDFIOTARGET SpbTarget;
-
     PUCHAR AboxVa;
-    SIZE_T AboxLen;
+    ULONG AboxLen;
     PUCHAR CmuDispaudVa;
-    SIZE_T CmuDispaudLen;
+    ULONG CmuDispaudLen;
 
-    PVOID DmaBuffer;
-    PHYSICAL_ADDRESS DmaPhys;
-} DEVICE_CONTEXT;
+    PFILE_OBJECT SpbFileObject;
+    PDEVICE_OBJECT SpbDeviceObject;
 
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVICE_CONTEXT, DeviceGetContext)
+    BOOLEAN StreamRunning;
+    BOOLEAN AmpMuted;
+    UCHAR AmpVolumeReg;
+    LONG VolumeDbFixed; /* 1/65536 dB units */
+} AUDIO_HW_CTX;
 
-VOID AudioLogDword(WDFDRIVER Driver, PCWSTR Name, ULONG Value);
-NTSTATUS AudioRunStage1Bringup(DEVICE_CONTEXT *Context);
-VOID AudioStopPlayback(DEVICE_CONTEXT *Context);
+NTSTATUS AudioHwInit(
+    _Inout_ AUDIO_HW_CTX *Ctx,
+    _In_ PHYSICAL_ADDRESS AboxPa,
+    _In_ ULONG AboxLen,
+    _In_ PHYSICAL_ADDRESS CmuPa,
+    _In_ ULONG CmuLen,
+    _In_ LARGE_INTEGER SpbConnectionId);
+
+VOID AudioHwCleanup(_Inout_ AUDIO_HW_CTX *Ctx);
+
+NTSTATUS AudioHwStartStream(
+    _Inout_ AUDIO_HW_CTX *Ctx,
+    _In_ ULONG PhysStart,
+    _In_ ULONG BufferBytes,
+    _In_ ULONG PeriodBytes);
+
+VOID AudioHwStopStream(_Inout_ AUDIO_HW_CTX *Ctx);
+
+ULONG AudioHwGetRdmaPos(
+    _In_ AUDIO_HW_CTX *Ctx,
+    _In_ ULONG BufferBytes);
+
+VOID AudioHwSetVolume(_Inout_ AUDIO_HW_CTX *Ctx, _In_ LONG DbFixed);
+VOID AudioHwSetMute(_Inout_ AUDIO_HW_CTX *Ctx, _In_ BOOLEAN Mute);
