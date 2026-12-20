@@ -1,5 +1,7 @@
 #include "AudioHw.h"
 
+PDEVICE_OBJECT G_AudioDeviceObject = NULL;
+
 static ULONG ReadReg32(const volatile VOID *Base, ULONG Offset)
 {
     return READ_REGISTER_ULONG((volatile ULONG *)((const volatile UCHAR *)Base + Offset));
@@ -449,8 +451,13 @@ ULONG AudioHwGetRdmaPos(_In_ AUDIO_HW_CTX *Ctx, _In_ ULONG BufferBytes)
 
     if (!Ctx->AboxVa || !BufferBytes) return 0;
     sts = ReadReg32(Ctx->AboxVa, ABOX_RDMA0_STATUS);
-    offsetBytes = (sts & 0x3FFFu) << 4;
+    offsetBytes = ((sts >> 16) & 0x1FFFu) << 4;
     return offsetBytes % BufferBytes;
+}
+
+ULONG AudioHwReadReg(_In_ AUDIO_HW_CTX *Ctx, _In_ ULONG Offset)
+{
+    return Ctx && Ctx->AboxVa ? ReadReg32(Ctx->AboxVa, Offset) : 0u;
 }
 
 VOID AudioHwSetVolume(_Inout_ AUDIO_HW_CTX *Ctx, _In_ LONG DbFixed)
