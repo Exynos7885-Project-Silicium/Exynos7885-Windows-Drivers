@@ -378,7 +378,8 @@ NTSTATUS AudioHwStartStream(
 
     if (!abox || !PhysStart || !BufferBytes) return STATUS_INVALID_PARAMETER;
 
-    /* Re-ensure clocks, ABOX power, Q-channel, and routing (exact Stage 1 sequence) */
+    /* Re-ensure clocks, pins, ABOX power, Q-channel, and routing (exact Stage 1 sequence) */
+    SetupPlatformClocksAndPins();
     SetupDispaudAudioClocks(Ctx);
     WriteReg32(abox, ABOX_SYSPOWER_CTRL, 1u);
     for (i = 0; i < 1000u && !(ReadReg32(abox, ABOX_SYSPOWER_STATUS) & 1u); ++i)
