@@ -343,6 +343,34 @@ NTSTATUS AudioHwInit(
         return status;
     }
 
+    /* Boot-time 500ms Stage 1 sanity beep to verify hardware path */
+    {
+        PHYSICAL_ADDRESS low = { 0 }, high = { 0 }, boundary = { 0 };
+        high.QuadPart = 0xBFFFFFFFll;
+        PVOID beepBuf = MmAllocateContiguousMemorySpecifyCache(16384u, low, high, boundary, MmNonCached);
+        if (beepBuf)
+        {
+            static const SHORT kSine[64] = {
+                0, 1567, 3120, 4642, 6120, 7539, 8885, 10146,
+                11309, 12363, 13298, 14105, 14776, 15305, 15686, 15916,
+                16000, 15916, 15686, 15305, 14776, 14105, 13298, 12363,
+                11309, 10146, 8885, 7539, 6120, 4642, 3120, 1567,
+                0, -1567, -3120, -4642, -6120, -7539, -8885, -10146,
+                -11309, -12363, -13298, -14105, -14776, -15305, -15686, -15916,
+                -16000, -15916, -15686, -15305, -14776, -14105, -13298, -12363,
+                -11309, -10146, -8885, -7539, -6120, -4642, -3120, -1567
+            };
+            SHORT *s = (SHORT *)beepBuf;
+            for (ULONG k = 0; k < 4096u; ++k) { SHORT v = kSine[k & 63u]; s[k * 2u] = v; s[k * 2u + 1u] = v; }
+            PHYSICAL_ADDRESS pa = MmGetPhysicalAddress(beepBuf);
+            LARGE_INTEGER d; d.QuadPart = -5000000ll;
+            AudioHwStartStream(Ctx, pa.LowPart, 16384u, 4096u);
+            KeDelayExecutionThread(KernelMode, FALSE, &d);
+            AudioHwStopStream(Ctx);
+            MmFreeContiguousMemorySpecifyCache(beepBuf, 16384u, MmNonCached);
+        }
+    }
+
     return STATUS_SUCCESS;
 }
 
@@ -423,6 +451,15 @@ NTSTATUS AudioHwStartStream(
     WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
 
     Ctx->StreamRunning = TRUE;
+    AudioHwLogDword(L"Stage2LastPhys", PhysStart);
+    AudioHwLogDword(L"Stage2LastBufBytes", BufferBytes);
+    AudioHwLogDword(L"Stage2PllAudCon0", ReadReg32(Ctx->CmuDispaudVa, DISPAUD_PLL_AUD_CON0));
+    AudioHwLogDword(L"Stage2SpusCtrl0", ReadReg32(abox, ABOX_SPUS_CTRL0));
+    AudioHwLogDword(L"Stage2RouteCtrl0", ReadReg32(abox, ABOX_ROUTE_CTRL0));
+    {
+        ULONG v = 0;
+        if (ReadPhys32(EXYNOS_SMMU_ABOX_PHYS, &v)) AudioHwLogDword(L"Stage2SmmuCtrl", v);
+    }
     return STATUS_SUCCESS;
 }
 
