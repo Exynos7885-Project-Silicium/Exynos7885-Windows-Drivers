@@ -378,9 +378,7 @@ NTSTATUS AudioHwStartStream(
 
     if (!abox || !PhysStart || !BufferBytes) return STATUS_INVALID_PARAMETER;
 
-    /* Re-ensure clocks, pins, ABOX power, Q-channel, and routing (exact Stage 1 sequence) */
-    SetupPlatformClocksAndPins();
-    SetupDispaudAudioClocks(Ctx);
+    /* Re-ensure ABOX power, Q-channel, and routing (clocks already initialized at StartDevice) */
     WriteReg32(abox, ABOX_SYSPOWER_CTRL, 1u);
     for (i = 0; i < 1000u && !(ReadReg32(abox, ABOX_SYSPOWER_STATUS) & 1u); ++i)
         KeStallExecutionProcessor(10);
@@ -436,7 +434,6 @@ VOID AudioHwStopStream(_Inout_ AUDIO_HW_CTX *Ctx)
     if (Ctx->SpbDeviceObject)
     {
         SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, 0x01u);
-        SmaUpdateBits(Ctx, SMA1301_REG_SYSTEM_CTRL, 0x01u, 0x00u);
     }
     if (Ctx->AboxVa)
     {
@@ -452,7 +449,7 @@ ULONG AudioHwGetRdmaPos(_In_ AUDIO_HW_CTX *Ctx, _In_ ULONG BufferBytes)
 
     if (!Ctx->AboxVa || !BufferBytes) return 0;
     sts = ReadReg32(Ctx->AboxVa, ABOX_RDMA0_STATUS);
-    offsetBytes = ((sts >> 16) & 0x1FFFu) << 4;
+    offsetBytes = (sts & 0x3FFFu) << 4;
     return offsetBytes % BufferBytes;
 }
 
