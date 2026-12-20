@@ -60,7 +60,7 @@ jobs:
           Copy-Item $sysObj.FullName $destSys -Force
           Copy-Item "Drivers\S5E7885Audio\S5E7885Audio.inf" $destInf -Force
 
-          & $stampinf -f $destInf -a arm64 -d "*" -v "*" -k "1.15"
+          & $stampinf -f $destInf -a arm64 -d "*" -v "*"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $signtool sign /fd SHA256 /f $pfxPath /p "exynos7885" $destSys
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
