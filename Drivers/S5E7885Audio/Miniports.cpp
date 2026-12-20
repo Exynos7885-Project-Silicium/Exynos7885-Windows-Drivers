@@ -135,12 +135,8 @@ private:
     LARGE_INTEGER m_StartQpc;
     LARGE_INTEGER m_QpcFreq;
     BOOLEAN m_HwPosSeen;
-    ULONG m_NonZeroSample;
-    ULONG m_DpcCount;
-    BOOLEAN m_DiagLogged;
 
     static KDEFERRED_ROUTINE DpcRoutine;
-    static IO_WORKITEM_ROUTINE DiagWorkItem;
 
 public:
     DECLARE_STD_UNKNOWN();
@@ -154,9 +150,6 @@ public:
         , m_State(KSSTATE_STOP)
         , m_TimerActive(FALSE)
         , m_HwPosSeen(FALSE)
-        , m_NonZeroSample(0)
-        , m_DpcCount(0)
-        , m_DiagLogged(FALSE)
     {
         m_PhysAddr.QuadPart = 0;
         m_StartQpc.QuadPart = 0;
@@ -322,7 +315,6 @@ public:
 
         if (State == KSSTATE_RUN)
         {
-            static ULONG s_RunCount = 0;
             ULONG periodBytes = m_BufferSize / (m_NotificationCount ? m_NotificationCount : 2u);
             ULONG periodMs = (periodBytes * 1000u) / 192000u;
             LARGE_INTEGER due;
@@ -330,11 +322,7 @@ public:
             if (periodMs < 5u) periodMs = 5u;
             if (periodMs > 50u) periodMs = 50u;
 
-            AudioHwLogDword(L"Stage2RunCount", ++s_RunCount);
             m_HwPosSeen = FALSE;
-            m_NonZeroSample = 0;
-            m_DpcCount = 0;
-            m_DiagLogged = FALSE;
             ExSetTimerResolution(10000, TRUE);
             AudioHwStartStream(m_Hw, m_PhysAddr.LowPart, m_BufferSize, periodBytes);
             m_StartQpc = KeQueryPerformanceCounter(&m_QpcFreq);
@@ -350,16 +338,6 @@ public:
                 KeFlushQueuedDpcs();
                 m_TimerActive = FALSE;
             }
-            if (m_Buffer && m_BufferSize >= 4u && m_NonZeroSample == 0u)
-            {
-                PULONG p = (PULONG)m_Buffer;
-                ULONG count = m_BufferSize / 4u;
-                for (ULONG k = 0; k < count; ++k)
-                {
-                    if (p[k] != 0u) { m_NonZeroSample = p[k]; break; }
-                }
-            }
-            AudioHwLogDword(L"Stage2SampleNonZero", m_NonZeroSample);
             AudioHwStopStream(m_Hw);
             ExSetTimerResolution(0, FALSE);
         }
@@ -369,33 +347,6 @@ public:
     }
 };
 
-typedef struct _DIAG_WI_CTX {
-    PIO_WORKITEM WorkItem;
-    CMiniportWaveRTStream *Stream;
-} DIAG_WI_CTX;
-
-VOID CMiniportWaveRTStream::DiagWorkItem(_In_ PDEVICE_OBJECT DeviceObject, _In_opt_ PVOID Context)
-{
-    UNREFERENCED_PARAMETER(DeviceObject);
-    DIAG_WI_CTX *ctx = (DIAG_WI_CTX *)Context;
-    if (ctx)
-    {
-        CMiniportWaveRTStream *s = ctx->Stream;
-        if (s && s->m_Hw)
-        {
-            AudioHwLogDword(L"Stage2DpcSample", s->m_NonZeroSample);
-            AudioHwLogDword(L"Stage2DpcCount", s->m_DpcCount);
-            AudioHwLogDword(L"Stage2DpcRdmaSts", AudioHwReadReg(s->m_Hw, ABOX_RDMA0_STATUS));
-            AudioHwLogDword(L"Stage2DpcUaifSts", AudioHwReadReg(s->m_Hw, ABOX_UAIF3_STATUS));
-            AudioHwLogDword(L"Stage2AmpVol", s->m_Hw->AmpVolumeReg);
-            AudioHwLogDword(L"Stage2AmpMute", s->m_Hw->AmpMuted ? 1u : 0u);
-        }
-        if (s) s->Release();
-        if (ctx->WorkItem) IoFreeWorkItem(ctx->WorkItem);
-        ExFreePoolWithTag(ctx, S5E7885_POOL_TAG);
-    }
-}
-
 VOID CMiniportWaveRTStream::DpcRoutine(
     _In_ PKDPC Dpc, _In_opt_ PVOID DeferredContext, _In_opt_ PVOID SystemArgument1, _In_opt_ PVOID SystemArgument2)
 {
@@ -404,41 +355,9 @@ VOID CMiniportWaveRTStream::DpcRoutine(
     UNREFERENCED_PARAMETER(SystemArgument2);
 
     CMiniportWaveRTStream *stream = (CMiniportWaveRTStream *)DeferredContext;
-    if (stream && stream->m_TimerActive)
+    if (stream && stream->m_TimerActive && stream->m_NotificationEvent)
     {
-        stream->m_DpcCount++;
-        if (stream->m_Buffer && stream->m_BufferSize >= 4u && stream->m_NonZeroSample == 0u)
-        {
-            PULONG p = (PULONG)stream->m_Buffer;
-            ULONG count = stream->m_BufferSize / 4u;
-            for (ULONG k = 0; k < count; ++k)
-            {
-                if (p[k] != 0u) { stream->m_NonZeroSample = p[k]; break; }
-            }
-        }
-        if (!stream->m_DiagLogged && G_AudioDeviceObject &&
-            (stream->m_NonZeroSample != 0u || stream->m_DpcCount == 15u))
-        {
-            PIO_WORKITEM wi = IoAllocateWorkItem(G_AudioDeviceObject);
-            DIAG_WI_CTX *ctx = (DIAG_WI_CTX *)ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(DIAG_WI_CTX), S5E7885_POOL_TAG);
-            if (wi && ctx)
-            {
-                stream->m_DiagLogged = TRUE;
-                stream->AddRef();
-                ctx->WorkItem = wi;
-                ctx->Stream = stream;
-                IoQueueWorkItem(wi, DiagWorkItem, DelayedWorkQueue, ctx);
-            }
-            else
-            {
-                if (wi) IoFreeWorkItem(wi);
-                if (ctx) ExFreePoolWithTag(ctx, S5E7885_POOL_TAG);
-            }
-        }
-        if (stream->m_NotificationEvent)
-        {
-            KeSetEvent(stream->m_NotificationEvent, 0, FALSE);
-        }
+        KeSetEvent(stream->m_NotificationEvent, 0, FALSE);
     }
 }
 
