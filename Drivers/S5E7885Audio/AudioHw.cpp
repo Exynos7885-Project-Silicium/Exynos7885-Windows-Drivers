@@ -406,11 +406,11 @@ NTSTATUS AudioHwStartStream(
     WriteReg32(abox, ABOX_RDMA0_STR_POINT, PhysStart);
     WriteReg32(abox, ABOX_RDMA0_BUF_OFFSET, alignedPeriod);
 
-    /* Unmute SMA1301 before starting RDMA0 so QPC/timer align tightly with DMA start */
-    SmaWriteReg(Ctx, SMA1301_REG_SPK_VOL, Ctx->AmpVolumeReg);
+    /* Unmute SMA1301 at default 0 dB before starting RDMA0 */
+    SmaWriteReg(Ctx, SMA1301_REG_SPK_VOL, SMA1301_DEFAULT_VOL);
     SmaUpdateBits(Ctx, SMA1301_REG_SYSTEM_CTRL, 0x01u, 0x01u);
     SmaWriteReg(Ctx, SMA1301_REG_SYSTEM_CTRL1, 0x04u);
-    SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, Ctx->AmpMuted ? 0x01u : 0x00u);
+    SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, 0x00u);
 
     ctrl0 = (0x09u << 8) | (1u << 5) | (4u << 16) | (8u << 19);
     WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0);
@@ -418,6 +418,9 @@ NTSTATUS AudioHwStartStream(
     WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
 
     WriteReg32(abox, ABOX_UAIF3_CTRL0, (1u << 2) | (1u << 0));
+    WriteReg32(abox, 0x0208u, 0x00000001u); /* MIXP_FLUSH */
+    WriteReg32(abox, 0x0208u, 0x00000000u);
+    WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
 
     Ctx->StreamRunning = TRUE;
     return STATUS_SUCCESS;
