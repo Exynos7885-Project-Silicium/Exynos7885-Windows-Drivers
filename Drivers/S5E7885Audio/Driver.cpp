@@ -84,6 +84,7 @@ static NTSTATUS StartDevice(
     if (!cmuLen) { cmuPa.QuadPart = (LONGLONG)EXYNOS_CMU_DISPAUD_PHYS; cmuLen = EXYNOS_CMU_DISPAUD_SIZE; }
     if (!hasSpb) return STATUS_DEVICE_CONFIGURATION_ERROR;
 
+    G_AudioDeviceObject = DeviceObject;
     status = AudioHwInit(&G_AudioHw, aboxPa, aboxLen, cmuPa, cmuLen, spbId);
     if (!NT_SUCCESS(status)) return status;
 
