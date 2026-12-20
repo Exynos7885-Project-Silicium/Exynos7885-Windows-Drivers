@@ -1,9 +1,9 @@
 #pragma once
 
+#include "AudioHw.h"
 #include <portcls.h>
 #include <stdunk.h>
 #include <ksmedia.h>
-#include "AudioHw.h"
 
 #define S5E7885_POOL_TAG 'duA7'
 
