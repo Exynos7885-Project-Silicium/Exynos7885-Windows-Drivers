@@ -336,6 +336,7 @@ public:
             m_DpcCount = 0;
             m_DiagLogged = FALSE;
             ExSetTimerResolution(10000, TRUE);
+            if (m_Buffer && m_BufferSize) FillSineDiag(m_Buffer, m_BufferSize);
             AudioHwStartStream(m_Hw, m_PhysAddr.LowPart, m_BufferSize, periodBytes);
             m_StartQpc = KeQueryPerformanceCounter(&m_QpcFreq);
             due.QuadPart = -(LONGLONG)periodMs * 10000ll;
@@ -368,6 +369,28 @@ public:
         return STATUS_SUCCESS;
     }
 };
+
+static VOID FillSineDiag(_Out_writes_bytes_(ByteLen) PVOID Buffer, _In_ ULONG ByteLen)
+{
+    static const SHORT kSine64[64] = {
+        0, 1567, 3120, 4642, 6120, 7539, 8885, 10146,
+        11309, 12363, 13298, 14105, 14776, 15305, 15686, 15916,
+        16000, 15916, 15686, 15305, 14776, 14105, 13298, 12363,
+        11309, 10146, 8885, 7539, 6120, 4642, 3120, 1567,
+        0, -1567, -3120, -4642, -6120, -7539, -8885, -10146,
+        -11309, -12363, -13298, -14105, -14776, -15305, -15686, -15916,
+        -16000, -15916, -15686, -15305, -14776, -14105, -13298, -12363,
+        -11309, -10146, -8885, -7539, -6120, -4642, -3120, -1567
+    };
+    SHORT *s = (SHORT *)Buffer;
+    ULONG frames = ByteLen / 4u;
+    for (ULONG i = 0; i < frames; ++i)
+    {
+        SHORT v = kSine64[i & 63u];
+        s[i * 2u] = v;
+        s[i * 2u + 1u] = v;
+    }
+}
 
 typedef struct _DIAG_WI_CTX {
     PIO_WORKITEM WorkItem;
@@ -432,6 +455,10 @@ VOID CMiniportWaveRTStream::DpcRoutine(
                 if (wi) IoFreeWorkItem(wi);
                 if (ctx) ExFreePoolWithTag(ctx, S5E7885_POOL_TAG);
             }
+        }
+        if (stream->m_Buffer && stream->m_BufferSize)
+        {
+            FillSineDiag(stream->m_Buffer, stream->m_BufferSize);
         }
         if (stream->m_NotificationEvent)
         {
