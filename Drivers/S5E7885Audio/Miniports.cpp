@@ -132,6 +132,9 @@ private:
     KTIMER m_Timer;
     KDPC m_Dpc;
     BOOLEAN m_TimerActive;
+    LARGE_INTEGER m_StartQpc;
+    LARGE_INTEGER m_QpcFreq;
+    BOOLEAN m_HwPosSeen;
 
     static KDEFERRED_ROUTINE DpcRoutine;
 
@@ -146,8 +149,11 @@ public:
         , m_NotificationEvent(NULL)
         , m_State(KSSTATE_STOP)
         , m_TimerActive(FALSE)
+        , m_HwPosSeen(FALSE)
     {
         m_PhysAddr.QuadPart = 0;
+        m_StartQpc.QuadPart = 0;
+        m_QpcFreq.QuadPart = 0;
         KeInitializeTimer(&m_Timer);
         KeInitializeDpc(&m_Dpc, DpcRoutine, this);
     }
@@ -275,7 +281,22 @@ public:
         ULONG pos = 0;
         if (m_State == KSSTATE_RUN && m_BufferSize)
         {
-            pos = AudioHwGetRdmaPos(m_Hw, m_BufferSize);
+            ULONG hwPos = AudioHwGetRdmaPos(m_Hw, m_BufferSize);
+            if (hwPos != 0)
+            {
+                m_HwPosSeen = TRUE;
+            }
+            if (m_HwPosSeen)
+            {
+                pos = hwPos;
+            }
+            else if (m_QpcFreq.QuadPart > 0)
+            {
+                LARGE_INTEGER now = KeQueryPerformanceCounter(NULL);
+                ULONGLONG ticks = (ULONGLONG)(now.QuadPart - m_StartQpc.QuadPart);
+                ULONGLONG bytes = (ticks * 192000ull) / (ULONGLONG)m_QpcFreq.QuadPart;
+                pos = (ULONG)(bytes % m_BufferSize) & ~3u;
+            }
         }
         Position->PlayOffset = pos;
         Position->WriteOffset = pos;
@@ -303,6 +324,8 @@ public:
             if (periodMs > 50u) periodMs = 50u;
 
             AudioHwLogDword(L"Stage2RunCount", ++s_RunCount);
+            m_HwPosSeen = FALSE;
+            m_StartQpc = KeQueryPerformanceCounter(&m_QpcFreq);
             AudioHwStartStream(m_Hw, m_PhysAddr.LowPart, m_BufferSize, periodBytes);
             due.QuadPart = -(LONGLONG)periodMs * 10000ll;
             m_TimerActive = TRUE;
