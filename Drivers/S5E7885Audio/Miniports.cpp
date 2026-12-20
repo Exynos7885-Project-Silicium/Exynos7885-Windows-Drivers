@@ -135,6 +135,7 @@ private:
     LARGE_INTEGER m_StartQpc;
     LARGE_INTEGER m_QpcFreq;
     BOOLEAN m_HwPosSeen;
+    ULONG m_NonZeroSample;
 
     static KDEFERRED_ROUTINE DpcRoutine;
 
@@ -150,6 +151,7 @@ public:
         , m_State(KSSTATE_STOP)
         , m_TimerActive(FALSE)
         , m_HwPosSeen(FALSE)
+        , m_NonZeroSample(0)
     {
         m_PhysAddr.QuadPart = 0;
         m_StartQpc.QuadPart = 0;
@@ -163,7 +165,7 @@ public:
         SetState(KSSTATE_STOP);
         if (m_Buffer)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
             m_Buffer = NULL;
         }
     }
@@ -181,7 +183,7 @@ public:
 
         if (m_Buffer)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
             m_Buffer = NULL;
         }
 
@@ -191,7 +193,7 @@ public:
 
         high.QuadPart = 0xBFFFFFFFll;
         m_Buffer = MmAllocateContiguousMemorySpecifyCache(
-            allocSize, low, high, boundary, MmNonCached);
+            allocSize, low, high, boundary, MmWriteCombined);
         if (!m_Buffer) return STATUS_INSUFFICIENT_RESOURCES;
 
         RtlZeroMemory(m_Buffer, allocSize);
@@ -201,7 +203,7 @@ public:
         mdl = IoAllocateMdl(m_Buffer, allocSize, FALSE, FALSE, NULL);
         if (!mdl)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
             m_Buffer = NULL;
             return STATUS_INSUFFICIENT_RESOURCES;
         }
@@ -210,7 +212,7 @@ public:
         *AudioBufferMdl = mdl;
         *ActualSize = allocSize;
         *OffsetFromFirstPage = 0;
-        *CacheType = MmNonCached;
+        *CacheType = MmWriteCombined;
         return STATUS_SUCCESS;
     }
 
@@ -220,7 +222,7 @@ public:
         if (AudioBufferMdl) IoFreeMdl(AudioBufferMdl);
         if (m_Buffer)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
             m_Buffer = NULL;
             m_BufferSize = 0;
         }
@@ -325,6 +327,7 @@ public:
 
             AudioHwLogDword(L"Stage2RunCount", ++s_RunCount);
             m_HwPosSeen = FALSE;
+            m_NonZeroSample = 0;
             m_StartQpc = KeQueryPerformanceCounter(&m_QpcFreq);
             AudioHwStartStream(m_Hw, m_PhysAddr.LowPart, m_BufferSize, periodBytes);
             due.QuadPart = -(LONGLONG)periodMs * 10000ll;
@@ -339,17 +342,16 @@ public:
                 KeFlushQueuedDpcs();
                 m_TimerActive = FALSE;
             }
-            if (m_Buffer && m_BufferSize >= 4u)
+            if (m_Buffer && m_BufferSize >= 4u && m_NonZeroSample == 0u)
             {
                 PULONG p = (PULONG)m_Buffer;
                 ULONG count = m_BufferSize / 4u;
-                ULONG found = 0;
                 for (ULONG k = 0; k < count; ++k)
                 {
-                    if (p[k] != 0u) { found = p[k]; break; }
+                    if (p[k] != 0u) { m_NonZeroSample = p[k]; break; }
                 }
-                AudioHwLogDword(L"Stage2SampleNonZero", found);
             }
+            AudioHwLogDword(L"Stage2SampleNonZero", m_NonZeroSample);
             AudioHwStopStream(m_Hw);
         }
 
@@ -366,9 +368,21 @@ VOID CMiniportWaveRTStream::DpcRoutine(
     UNREFERENCED_PARAMETER(SystemArgument2);
 
     CMiniportWaveRTStream *stream = (CMiniportWaveRTStream *)DeferredContext;
-    if (stream && stream->m_TimerActive && stream->m_NotificationEvent)
+    if (stream && stream->m_TimerActive)
     {
-        KeSetEvent(stream->m_NotificationEvent, 0, FALSE);
+        if (stream->m_Buffer && stream->m_BufferSize >= 4u && stream->m_NonZeroSample == 0u)
+        {
+            PULONG p = (PULONG)stream->m_Buffer;
+            ULONG count = stream->m_BufferSize / 4u;
+            for (ULONG k = 0; k < count; ++k)
+            {
+                if (p[k] != 0u) { stream->m_NonZeroSample = p[k]; break; }
+            }
+        }
+        if (stream->m_NotificationEvent)
+        {
+            KeSetEvent(stream->m_NotificationEvent, 0, FALSE);
+        }
     }
 }
 
