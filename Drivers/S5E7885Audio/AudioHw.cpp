@@ -335,6 +335,9 @@ NTSTATUS AudioHwInit(
     WriteReg32(Ctx->AboxVa, ABOX_CTRL_SIFS_CNT1, 0x00005FF8u);
     WriteReg32(Ctx->AboxVa, ABOX_ROUTE_CTRL0, (ReadReg32(Ctx->AboxVa, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (2u << 12));
     WriteReg32(Ctx->AboxVa, ABOX_UAIF3_CTRL1, 0x0984F000u);
+    /* Start UAIF3 BCLK before SMA1301 init so its PLL locks cleanly */
+    WriteReg32(Ctx->AboxVa, ABOX_UAIF3_CTRL0, (1u << 2) | (1u << 0));
+    KeStallExecutionProcessor(1000);
 
     status = InitSma1301Amp(Ctx);
     if (!NT_SUCCESS(status))
@@ -357,6 +360,7 @@ VOID AudioHwCleanup(_Inout_ AUDIO_HW_CTX *Ctx)
     }
     if (Ctx->AboxVa)
     {
+        WriteReg32(Ctx->AboxVa, ABOX_UAIF3_CTRL0, 0u);
         MmUnmapIoSpace(Ctx->AboxVa, Ctx->AboxLen);
         Ctx->AboxVa = NULL;
     }
@@ -437,7 +441,6 @@ VOID AudioHwStopStream(_Inout_ AUDIO_HW_CTX *Ctx)
     if (Ctx->AboxVa)
     {
         WriteReg32(Ctx->AboxVa, ABOX_RDMA0_CTRL0, ReadReg32(Ctx->AboxVa, ABOX_RDMA0_CTRL0) & ~1u);
-        WriteReg32(Ctx->AboxVa, ABOX_UAIF3_CTRL0, 0u);
     }
 }
 
@@ -490,7 +493,7 @@ VOID AudioHwLogDword(_In_ PCWSTR Name, _In_ ULONG Value)
 
     if (KeGetCurrentIrql() != PASSIVE_LEVEL) return;
 
-    RtlInitUnicodeString(&keyPath, L"\Registry\Machine\SYSTEM\CurrentControlSet\Services\S5E7885Audio\Parameters");
+    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Services\\S5E7885Audio\\Parameters");
     InitializeObjectAttributes(&oa, &keyPath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
     if (NT_SUCCESS(ZwCreateKey(&hKey, KEY_SET_VALUE, &oa, 0, NULL, REG_OPTION_NON_VOLATILE, NULL)))
     {
