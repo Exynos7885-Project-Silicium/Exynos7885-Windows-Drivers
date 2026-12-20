@@ -373,8 +373,24 @@ NTSTATUS AudioHwStartStream(
     PUCHAR abox = Ctx->AboxVa;
     ULONG ctrl0;
     ULONG alignedPeriod;
+    ULONG i;
+    LARGE_INTEGER delay;
 
     if (!abox || !PhysStart || !BufferBytes) return STATUS_INVALID_PARAMETER;
+
+    /* Re-ensure clocks, ABOX power, Q-channel, and routing (exact Stage 1 sequence) */
+    SetupDispaudAudioClocks(Ctx);
+    WriteReg32(abox, ABOX_SYSPOWER_CTRL, 1u);
+    for (i = 0; i < 1000u && !(ReadReg32(abox, ABOX_SYSPOWER_STATUS) & 1u); ++i)
+        KeStallExecutionProcessor(10);
+    WriteReg32(abox, ABOX_QCHANNEL_DISABLE, 0x7FFFFFFFu);
+
+    WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000002u);
+    WriteReg32(abox, ABOX_SPUS_CTRL1, 0x00000009u);
+    WriteReg32(abox, ABOX_CTRL_SIFS_CNT0, 0x00005FF8u);
+    WriteReg32(abox, ABOX_CTRL_SIFS_CNT1, 0x00005FF8u);
+    WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (1u << 12));
+    WriteReg32(abox, ABOX_UAIF3_CTRL1, 0x0984F000u);
 
     alignedPeriod = (PeriodBytes & ~0xFu);
     if (alignedPeriod < 64u) alignedPeriod = 64u;
@@ -403,6 +419,10 @@ NTSTATUS AudioHwStartStream(
     AudioHwLogDword(L"Stage2LastPhys", PhysStart);
     AudioHwLogDword(L"Stage2LastBufBytes", BufferBytes);
     AudioHwLogDword(L"Stage2LastRdmaSts", ReadReg32(abox, ABOX_RDMA0_STATUS));
+    delay.QuadPart = -200000ll; /* 20 ms */
+    KeDelayExecutionThread(KernelMode, FALSE, &delay);
+    AudioHwLogDword(L"Stage2RdmaSts20ms", ReadReg32(abox, ABOX_RDMA0_STATUS));
+    AudioHwLogDword(L"Stage2Uaif3Sts20ms", ReadReg32(abox, ABOX_UAIF3_STATUS));
     return STATUS_SUCCESS;
 }
 
