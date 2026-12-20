@@ -294,6 +294,7 @@ public:
 
         if (State == KSSTATE_RUN)
         {
+            static ULONG s_RunCount = 0;
             ULONG periodBytes = m_BufferSize / (m_NotificationCount ? m_NotificationCount : 2u);
             ULONG periodMs = (periodBytes * 1000u) / 192000u;
             LARGE_INTEGER due;
@@ -301,6 +302,7 @@ public:
             if (periodMs < 5u) periodMs = 5u;
             if (periodMs > 50u) periodMs = 50u;
 
+            AudioHwLogDword(L"Stage2RunCount", ++s_RunCount);
             AudioHwStartStream(m_Hw, m_PhysAddr.LowPart, m_BufferSize, periodBytes);
             due.QuadPart = -(LONGLONG)periodMs * 10000ll;
             m_TimerActive = TRUE;
@@ -392,13 +394,47 @@ public:
         _Out_writes_bytes_opt_(OutputBufferLength) PVOID ResultantFormat,
         _Out_ PULONG ResultantFormatLength)
     {
-        UNREFERENCED_PARAMETER(PinId);
-        UNREFERENCED_PARAMETER(ClientDataRange);
-        UNREFERENCED_PARAMETER(MyDataRange);
-        UNREFERENCED_PARAMETER(OutputBufferLength);
-        UNREFERENCED_PARAMETER(ResultantFormat);
-        UNREFERENCED_PARAMETER(ResultantFormatLength);
-        return STATUS_NOT_IMPLEMENTED;
+        if (PinId != 0 || !ClientDataRange || !MyDataRange || !ResultantFormatLength)
+        {
+            return STATUS_NO_MATCH;
+        }
+
+        if (ClientDataRange->FormatSize >= sizeof(KSDATARANGE_AUDIO))
+        {
+            PKSDATARANGE_AUDIO audio = (PKSDATARANGE_AUDIO)ClientDataRange;
+            if (audio->MaximumChannels < 2 ||
+                audio->MinimumSampleFrequency > 48000 ||
+                audio->MaximumSampleFrequency < 48000 ||
+                audio->MinimumBitsPerSample > 16 ||
+                audio->MaximumBitsPerSample < 16)
+            {
+                return STATUS_NO_MATCH;
+            }
+        }
+
+        *ResultantFormatLength = sizeof(KSDATAFORMAT_WAVEFORMATEX);
+        if (OutputBufferLength == 0)
+        {
+            return STATUS_BUFFER_OVERFLOW;
+        }
+        if (OutputBufferLength < sizeof(KSDATAFORMAT_WAVEFORMATEX) || !ResultantFormat)
+        {
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+
+        PKSDATAFORMAT_WAVEFORMATEX fmt = (PKSDATAFORMAT_WAVEFORMATEX)ResultantFormat;
+        RtlZeroMemory(fmt, sizeof(*fmt));
+        fmt->DataFormat = *MyDataRange;
+        fmt->DataFormat.FormatSize = sizeof(KSDATAFORMAT_WAVEFORMATEX);
+        fmt->DataFormat.SampleSize = 4;
+        fmt->WaveFormatEx.wFormatTag = WAVE_FORMAT_PCM;
+        fmt->WaveFormatEx.nChannels = 2;
+        fmt->WaveFormatEx.nSamplesPerSec = 48000;
+        fmt->WaveFormatEx.wBitsPerSample = 16;
+        fmt->WaveFormatEx.nBlockAlign = 4;
+        fmt->WaveFormatEx.nAvgBytesPerSec = 192000;
+        fmt->WaveFormatEx.cbSize = 0;
+        return STATUS_SUCCESS;
     }
 
     STDMETHODIMP_(NTSTATUS) Init(
@@ -425,6 +461,9 @@ public:
         UNREFERENCED_PARAMETER(DataFormat);
 
         if (Capture) return STATUS_INVALID_PARAMETER;
+
+        static ULONG s_StreamCount = 0;
+        AudioHwLogDword(L"Stage2NewStreamCount", ++s_StreamCount);
 
         CMiniportWaveRTStream *obj = new (NonPagedPoolNx, S5E7885_POOL_TAG) CMiniportWaveRTStream(NULL, m_Hw);
         if (!obj) return STATUS_INSUFFICIENT_RESOURCES;
