@@ -172,7 +172,7 @@ public:
         SetState(KSSTATE_STOP);
         if (m_Buffer)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
             m_Buffer = NULL;
         }
     }
@@ -190,17 +190,17 @@ public:
 
         if (m_Buffer)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
             m_Buffer = NULL;
         }
 
         allocSize = (RequestedSize + PAGE_SIZE - 1u) & ~(PAGE_SIZE - 1u);
-        if (allocSize < PAGE_SIZE) allocSize = PAGE_SIZE;
+        if (allocSize < 16384u) allocSize = 16384u;
         if (allocSize > 65536u) allocSize = 65536u;
 
         high.QuadPart = 0xBFFFFFFFll;
         m_Buffer = MmAllocateContiguousMemorySpecifyCache(
-            allocSize, low, high, boundary, MmWriteCombined);
+            allocSize, low, high, boundary, MmNonCached);
         if (!m_Buffer) return STATUS_INSUFFICIENT_RESOURCES;
 
         RtlZeroMemory(m_Buffer, allocSize);
@@ -210,7 +210,7 @@ public:
         mdl = IoAllocateMdl(m_Buffer, allocSize, FALSE, FALSE, NULL);
         if (!mdl)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
             m_Buffer = NULL;
             return STATUS_INSUFFICIENT_RESOURCES;
         }
@@ -219,7 +219,7 @@ public:
         *AudioBufferMdl = mdl;
         *ActualSize = allocSize;
         *OffsetFromFirstPage = 0;
-        *CacheType = MmWriteCombined;
+        *CacheType = MmNonCached;
         return STATUS_SUCCESS;
     }
 
@@ -229,7 +229,7 @@ public:
         if (AudioBufferMdl) IoFreeMdl(AudioBufferMdl);
         if (m_Buffer)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
+            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmNonCached);
             m_Buffer = NULL;
             m_BufferSize = 0;
         }
@@ -412,6 +412,8 @@ VOID CMiniportWaveRTStream::DiagWorkItem(_In_ PDEVICE_OBJECT DeviceObject, _In_o
             AudioHwLogDword(L"Stage2DpcCount", s->m_DpcCount);
             AudioHwLogDword(L"Stage2DpcRdmaSts", AudioHwReadReg(s->m_Hw, ABOX_RDMA0_STATUS));
             AudioHwLogDword(L"Stage2DpcUaifSts", AudioHwReadReg(s->m_Hw, ABOX_UAIF3_STATUS));
+            AudioHwLogDword(L"Stage2AmpVol", s->m_Hw->AmpVolumeReg);
+            AudioHwLogDword(L"Stage2AmpMute", s->m_Hw->AmpMuted ? 1u : 0u);
         }
         if (s) s->Release();
         if (ctx->WorkItem) IoFreeWorkItem(ctx->WorkItem);
