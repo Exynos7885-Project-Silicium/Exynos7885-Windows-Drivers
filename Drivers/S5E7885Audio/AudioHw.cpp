@@ -61,6 +61,7 @@ static NTSTATUS SpbWriteSync(AUDIO_HW_CTX *Ctx, const UCHAR *Data, ULONG Length)
         IRP_MJ_WRITE, Ctx->SpbDeviceObject, (PVOID)Data, Length, &offset, &event, &iosb);
     if (!irp) return STATUS_INSUFFICIENT_RESOURCES;
 
+    IoGetNextIrpStackLocation(irp)->FileObject = Ctx->SpbFileObject;
     status = IoCallDriver(Ctx->SpbDeviceObject, irp);
     if (status == STATUS_PENDING)
     {
@@ -90,6 +91,7 @@ static NTSTATUS SpbWriteReadSync(AUDIO_HW_CTX *Ctx, const UCHAR *WBuf, ULONG WLe
         IOCTL_SPB_EXECUTE_SEQUENCE, Ctx->SpbDeviceObject, list, sizeof(seq), NULL, 0, FALSE, &event, &iosb);
     if (!irp) return STATUS_INSUFFICIENT_RESOURCES;
 
+    IoGetNextIrpStackLocation(irp)->FileObject = Ctx->SpbFileObject;
     status = IoCallDriver(Ctx->SpbDeviceObject, irp);
     if (status == STATUS_PENDING)
     {
