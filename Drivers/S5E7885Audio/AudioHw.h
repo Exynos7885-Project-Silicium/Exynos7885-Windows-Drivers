@@ -72,6 +72,7 @@
 #define ABOX_CTRL_SIFS_CNT1         0x0284u
 #define ABOX_UAIF3_CTRL0            0x0530u
 #define ABOX_UAIF3_CTRL1            0x0534u
+#define ABOX_UAIF3_STATUS           0x053Cu
 
 /* ABOX RDMA0 (0x14A51000) offsets */
 #define ABOX_RDMA0_CTRL0            0x1000u
