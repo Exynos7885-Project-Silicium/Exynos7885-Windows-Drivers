@@ -323,20 +323,13 @@ NTSTATUS AudioHwInit(
     SetupPlatformClocksAndPins();
     SetupDispaudAudioClocks(Ctx);
 
-    /* Unlock ABOX in Secure Monitor (EL3 / TZPC) just like Linux abox_enable() */
+    /* Read ABOX_MAGIC (set by Mu-Silicium UEFI SEC SMC 0x82000501) without overwriting it */
     {
         ULONG magic = 0;
-        ULONGLONG smcRet;
-        WritePhys32(EXYNOS_PMU_PHYS + 0x0814ull, 0u);
-        smcRet = ExynosSmcCall(0x82000501ull, 0ull, 0ull, 0ull);
-        for (i = 0; i < 1000u; ++i)
+        if (ReadPhys32(EXYNOS_PMU_PHYS + 0x0814ull, &magic))
         {
-            if (ReadPhys32(EXYNOS_PMU_PHYS + 0x0814ull, &magic) && magic == 0xAB0CAB0Cu)
-                break;
-            KeStallExecutionProcessor(5);
+            AudioHwLogDword(L"Stage2AboxMagic", magic);
         }
-        AudioHwLogDword(L"Stage2SmcRet", (ULONG)smcRet);
-        AudioHwLogDword(L"Stage2AboxMagic", magic);
     }
 
     /* Power on ABOX subsystem & disable Q-channel gating */
