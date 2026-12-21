@@ -1,5 +1,7 @@
 #include "AudioHw.h"
 
+extern "C" ULONGLONG ExynosSmcCall(ULONGLONG FuncId, ULONGLONG Arg1, ULONGLONG Arg2, ULONGLONG Arg3);
+
 PDEVICE_OBJECT G_AudioDeviceObject = NULL;
 
 static ULONG ReadReg32(const volatile VOID *Base, ULONG Offset)
@@ -321,6 +323,22 @@ NTSTATUS AudioHwInit(
     SetupPlatformClocksAndPins();
     SetupDispaudAudioClocks(Ctx);
 
+    /* Unlock ABOX in Secure Monitor (EL3 / TZPC) just like Linux abox_enable() */
+    {
+        ULONG magic = 0;
+        ULONGLONG smcRet;
+        WritePhys32(EXYNOS_PMU_PHYS + 0x0814ull, 0u);
+        smcRet = ExynosSmcCall(0x82000501ull, 0ull, 0ull, 0ull);
+        for (i = 0; i < 1000u; ++i)
+        {
+            if (ReadPhys32(EXYNOS_PMU_PHYS + 0x0814ull, &magic) && magic == 0xAB0CAB0Cu)
+                break;
+            KeStallExecutionProcessor(5);
+        }
+        AudioHwLogDword(L"Stage2SmcRet", (ULONG)smcRet);
+        AudioHwLogDword(L"Stage2AboxMagic", magic);
+    }
+
     /* Power on ABOX subsystem & disable Q-channel gating */
     WriteReg32(Ctx->AboxVa, ABOX_SYSPOWER_CTRL, 1u);
     for (i = 0; i < 1000u && !(ReadReg32(Ctx->AboxVa, ABOX_SYSPOWER_STATUS) & 1u); ++i)
@@ -515,4 +533,3 @@ VOID AudioHwSetMute(_Inout_ AUDIO_HW_CTX *Ctx, _In_ BOOLEAN Mute)
         SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, Mute ? 0x01u : 0x00u);
     }
 }
-
