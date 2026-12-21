@@ -392,7 +392,6 @@ NTSTATUS AudioHwStartStream(
 
     WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000000u);
     WriteReg32(abox, ABOX_SPUS_CTRL1, 0x00000009u);
-    WriteReg32(abox, 0x0208u, 0x00000001u);
     WriteReg32(abox, ABOX_CTRL_SIFS_CNT0, 0x00001FF9u);
     WriteReg32(abox, ABOX_CTRL_SIFS_CNT1, 0x00001FF9u);
     WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (2u << 12));
@@ -422,6 +421,8 @@ NTSTATUS AudioHwStartStream(
     WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
 
     WriteReg32(abox, ABOX_UAIF3_CTRL0, (1u << 2) | (1u << 0));
+    WriteReg32(abox, 0x0208u, 0x00000001u);
+    WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
     WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
 
     Ctx->StreamRunning = TRUE;
