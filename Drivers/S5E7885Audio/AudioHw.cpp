@@ -390,11 +390,11 @@ NTSTATUS AudioHwStartStream(
         KeStallExecutionProcessor(10);
     WriteReg32(abox, ABOX_QCHANNEL_DISABLE, 0x7FFFFFFFu);
 
-    WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000000u);
+    WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000002u); /* SIFS0 first (Stage 1 startup) */
     WriteReg32(abox, ABOX_SPUS_CTRL1, 0x00000009u);
     WriteReg32(abox, ABOX_CTRL_SIFS_CNT0, 0x00001FF9u);
     WriteReg32(abox, ABOX_CTRL_SIFS_CNT1, 0x00001FF9u);
-    WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (2u << 12));
+    WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (1u << 12));
     WriteReg32(abox, ABOX_UAIF3_CTRL1, 0x0984F000u);
 
     alignedPeriod = (PeriodBytes & ~0xFu);
@@ -421,8 +421,12 @@ NTSTATUS AudioHwStartStream(
     WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
 
     WriteReg32(abox, ABOX_UAIF3_CTRL0, (1u << 2) | (1u << 0));
+    KeStallExecutionProcessor(1000);
+
+    /* Switch SIFS0 -> SIFS1 (MIXP) + MIXP_FLUSH + RDMA0 re-trigger (exact Stage 1 sequence) */
+    WriteReg32(abox, ABOX_SPUS_CTRL0, 0x00000000u);
     WriteReg32(abox, 0x0208u, 0x00000001u);
-    WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
+    WriteReg32(abox, ABOX_ROUTE_CTRL0, (ReadReg32(abox, ABOX_ROUTE_CTRL0) & ~(0xFu << 12)) | (2u << 12));
     WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
 
     Ctx->StreamRunning = TRUE;
@@ -511,3 +515,4 @@ VOID AudioHwSetMute(_Inout_ AUDIO_HW_CTX *Ctx, _In_ BOOLEAN Mute)
         SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, Mute ? 0x01u : 0x00u);
     }
 }
+
