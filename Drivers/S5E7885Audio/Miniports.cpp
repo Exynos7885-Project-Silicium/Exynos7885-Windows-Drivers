@@ -123,7 +123,8 @@ class CMiniportWaveRTStream :
 {
 private:
     AUDIO_HW_CTX *m_Hw;
-    PVOID m_Buffer;
+    PPORTWAVERTSTREAM m_PortStream;
+    PMDL m_Mdl;
     PHYSICAL_ADDRESS m_PhysAddr;
     ULONG m_BufferSize;
     ULONG m_NotificationCount;
@@ -140,10 +141,11 @@ private:
 
 public:
     DECLARE_STD_UNKNOWN();
-    CMiniportWaveRTStream(PUNKNOWN UnknownOuter, AUDIO_HW_CTX *Hw)
+    CMiniportWaveRTStream(PUNKNOWN UnknownOuter, AUDIO_HW_CTX *Hw, PPORTWAVERTSTREAM PortStream)
         : CUnknown(UnknownOuter)
         , m_Hw(Hw)
-        , m_Buffer(NULL)
+        , m_PortStream(PortStream)
+        , m_Mdl(NULL)
         , m_BufferSize(0)
         , m_NotificationCount(0)
         , m_NotificationEvent(NULL)
@@ -151,6 +153,7 @@ public:
         , m_TimerActive(FALSE)
         , m_HwPosSeen(FALSE)
     {
+        if (m_PortStream) m_PortStream->AddRef();
         m_PhysAddr.QuadPart = 0;
         m_StartQpc.QuadPart = 0;
         m_QpcFreq.QuadPart = 0;
@@ -161,10 +164,15 @@ public:
     ~CMiniportWaveRTStream()
     {
         SetState(KSSTATE_STOP);
-        if (m_Buffer)
+        if (m_Mdl && m_PortStream)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
-            m_Buffer = NULL;
+            m_PortStream->FreePagesFromMdl(m_Mdl);
+            m_Mdl = NULL;
+        }
+        if (m_PortStream)
+        {
+            m_PortStream->Release();
+            m_PortStream = NULL;
         }
     }
 
@@ -175,14 +183,16 @@ public:
         _Out_ ULONG *OffsetFromFirstPage,
         _Out_ MEMORY_CACHING_TYPE *CacheType)
     {
-        PHYSICAL_ADDRESS low = { 0 }, high = { 0 }, boundary = { 0 };
+        PHYSICAL_ADDRESS low = { 0 }, high = { 0 };
         ULONG allocSize;
         PMDL mdl;
 
-        if (m_Buffer)
+        if (!m_PortStream) return STATUS_INVALID_DEVICE_STATE;
+
+        if (m_Mdl)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
-            m_Buffer = NULL;
+            m_PortStream->FreePagesFromMdl(m_Mdl);
+            m_Mdl = NULL;
         }
 
         allocSize = (RequestedSize + PAGE_SIZE - 1u) & ~(PAGE_SIZE - 1u);
@@ -190,22 +200,12 @@ public:
         if (allocSize > 65536u) allocSize = 65536u;
 
         high.QuadPart = 0xBFFFFFFFll;
-        m_Buffer = MmAllocateContiguousMemorySpecifyCache(
-            allocSize, low, high, boundary, MmWriteCombined);
-        if (!m_Buffer) return STATUS_INSUFFICIENT_RESOURCES;
+        mdl = m_PortStream->AllocateContiguousPagesForMdl(low, high, allocSize);
+        if (!mdl) return STATUS_INSUFFICIENT_RESOURCES;
 
-        RtlZeroMemory(m_Buffer, allocSize);
-        m_PhysAddr = MmGetPhysicalAddress(m_Buffer);
+        m_Mdl = mdl;
+        m_PhysAddr = m_PortStream->GetPhysicalPageAddress(mdl, 0);
         m_BufferSize = allocSize;
-
-        mdl = IoAllocateMdl(m_Buffer, allocSize, FALSE, FALSE, NULL);
-        if (!mdl)
-        {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
-            m_Buffer = NULL;
-            return STATUS_INSUFFICIENT_RESOURCES;
-        }
-        MmBuildMdlForNonPagedPool(mdl);
 
         *AudioBufferMdl = mdl;
         *ActualSize = allocSize;
@@ -217,13 +217,12 @@ public:
     STDMETHODIMP_(VOID) FreeAudioBuffer(_In_opt_ PMDL AudioBufferMdl, _In_ ULONG BufferSize)
     {
         UNREFERENCED_PARAMETER(BufferSize);
-        if (AudioBufferMdl) IoFreeMdl(AudioBufferMdl);
-        if (m_Buffer)
+        if (AudioBufferMdl && m_PortStream)
         {
-            MmFreeContiguousMemorySpecifyCache(m_Buffer, m_BufferSize, MmWriteCombined);
-            m_Buffer = NULL;
-            m_BufferSize = 0;
+            m_PortStream->FreePagesFromMdl(AudioBufferMdl);
         }
+        m_Mdl = NULL;
+        m_BufferSize = 0;
     }
 
     STDMETHODIMP_(NTSTATUS) AllocateBufferWithNotification(
@@ -479,7 +478,6 @@ public:
         _In_ BOOLEAN Capture,
         _In_ PKSDATAFORMAT DataFormat)
     {
-        UNREFERENCED_PARAMETER(PortStream);
         UNREFERENCED_PARAMETER(Pin);
         UNREFERENCED_PARAMETER(DataFormat);
 
@@ -488,7 +486,7 @@ public:
         static ULONG s_StreamCount = 0;
         AudioHwLogDword(L"Stage2NewStreamCount", ++s_StreamCount);
 
-        CMiniportWaveRTStream *obj = new (NonPagedPoolNx, S5E7885_POOL_TAG) CMiniportWaveRTStream(NULL, m_Hw);
+        CMiniportWaveRTStream *obj = new (NonPagedPoolNx, S5E7885_POOL_TAG) CMiniportWaveRTStream(NULL, m_Hw, PortStream);
         if (!obj) return STATUS_INSUFFICIENT_RESOURCES;
         obj->AddRef();
         *Stream = (PMINIPORTWAVERTSTREAM)(PMINIPORTWAVERTSTREAMNOTIFICATION)obj;
