@@ -10,7 +10,7 @@ This repository contains source code of Windows on Arm drivers for the Samsung E
 | [S5E7885GPIO](Drivers/S5E7885GPIO/Generic) | Exynos 7885 GPIO controller driver for controllers with GPIO interrupts (non-wakeup) |
 | [S5E7885GPIOWakeup](Drivers/S5E7885GPIO/Wakeup) | Exynos 7885 GPIO controller driver for controllers with wakeup interrupts |
 | [S5E7885I2c](Drivers/S5E7885I2c) | Exynos 7885 S3C-I2C controller driver |
-| [S5E7885HslI2c](Drivers/S5E7885HslI2c) | Exynos 7885 I2C Touch Driver |
+| [S5E7885HsI2c](Drivers/S5E7885HsI2c) | Exynos 7885 I2C Touch Driver |
 
 ## Currently making
 
