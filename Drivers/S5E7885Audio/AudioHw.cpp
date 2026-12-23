@@ -190,15 +190,17 @@ static VOID SetupDispaudAudioClocks(AUDIO_HW_CTX *Ctx)
     ULONG i, con0;
     static const ULONG qchOffsets[] = { 0x3000u, 0x300Cu, 0x3034u, 0x3044u, 0x304Cu };
 
-    LogRegDword(L"Stage2DispaudGat206c", ReadReg32(cmu, DISPAUD_GAT_AXI_US));
-    LogRegDword(L"Stage2DispaudGat20d0", ReadReg32(cmu, DISPAUD_GAT_SMMU_ABOX));
-    LogRegDword(L"Stage2DispaudQch3000", ReadReg32(cmu, 0x3000u));
-    LogRegDword(L"Stage2DispaudQch300c", ReadReg32(cmu, 0x300Cu));
-    LogRegDword(L"Stage2DispaudQch3034", ReadReg32(cmu, 0x3034u));
-    LogRegDword(L"Stage2DispaudQch3044", ReadReg32(cmu, 0x3044u));
-    if (Ctx->SmmuAboxVa) {
-        LogRegDword(L"Stage2SmmuSts", ReadReg32(Ctx->SmmuAboxVa, 0x0008u));
-        WriteReg32(Ctx->SmmuAboxVa, 0x0000u, 0x00000000u);
+    AudioHwLogDword(L"Stage2DispaudGat206c", ReadReg32(cmu, DISPAUD_GAT_AXI_US));
+    AudioHwLogDword(L"Stage2DispaudGat20d0", ReadReg32(cmu, DISPAUD_GAT_SMMU_ABOX));
+    AudioHwLogDword(L"Stage2DispaudQch3000", ReadReg32(cmu, 0x3000u));
+    AudioHwLogDword(L"Stage2DispaudQch300c", ReadReg32(cmu, 0x300Cu));
+    AudioHwLogDword(L"Stage2DispaudQch3034", ReadReg32(cmu, 0x3034u));
+    AudioHwLogDword(L"Stage2DispaudQch3044", ReadReg32(cmu, 0x3044u));
+    {
+        ULONG smmuSts = 0;
+        if (ReadPhys32(EXYNOS_SMMU_ABOX_PHYS + 0x0008ull, &smmuSts))
+            AudioHwLogDword(L"Stage2SmmuSts", smmuSts);
+        WritePhys32(EXYNOS_SMMU_ABOX_PHYS, 0x00000000u);
     }
 
     for (i = 0; i < ARRAYSIZE(qchOffsets); ++i) {
