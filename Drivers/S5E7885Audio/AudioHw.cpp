@@ -170,6 +170,18 @@ static VOID SetupPlatformClocksAndPins(VOID)
 
     if (ReadPhys32(EXYNOS_SMMU_ABOX_PHYS, &v) && (v & 1u))
         WritePhys32(EXYNOS_SMMU_ABOX_PHYS, v & ~1u);
+
+    /* Open LHM_AXI_D_ABOX in CMU_CORE (0x12000000) so ABOX RDMA0 can reach DRAM */
+    if (ReadPhys32(0x12002070ull, &v))
+    {
+        AudioHwLogDword(L"Stage2CoreLhmAboxBefore", v);
+        WritePhys32(0x12002070ull, (v & ~(1u << 20)) | (1u << 21));
+    }
+    if (ReadPhys32(0x12003034ull, &v))
+    {
+        AudioHwLogDword(L"Stage2CoreQchAboxBefore", v);
+        WritePhys32(0x12003034ull, v & ~1u);
+    }
 }
 
 static VOID SetupDispaudAudioClocks(AUDIO_HW_CTX *Ctx)
