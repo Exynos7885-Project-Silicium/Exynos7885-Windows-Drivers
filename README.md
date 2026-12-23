@@ -1,4 +1,4 @@
-## Windows drivers for Samsung Exynos 7885
+## Open-Source Windows drivers for Samsung Exynos 7885
 
 This repository contains source code of Windows on Arm drivers for the Samsung Exynos 7885 platform. Those should be considered experimental and are likely not going to receive any updates unless there are critical bugs.
 
