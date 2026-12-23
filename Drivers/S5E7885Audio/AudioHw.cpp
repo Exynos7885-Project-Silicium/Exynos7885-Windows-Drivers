@@ -188,6 +188,23 @@ static VOID SetupDispaudAudioClocks(AUDIO_HW_CTX *Ctx)
 {
     PUCHAR cmu = Ctx->CmuDispaudVa;
     ULONG i, con0;
+    static const ULONG qchOffsets[] = { 0x3000u, 0x300Cu, 0x3034u, 0x3044u, 0x304Cu };
+
+    LogRegDword(L"Stage2DispaudGat206c", ReadReg32(cmu, DISPAUD_GAT_AXI_US));
+    LogRegDword(L"Stage2DispaudGat20d0", ReadReg32(cmu, DISPAUD_GAT_SMMU_ABOX));
+    LogRegDword(L"Stage2DispaudQch3000", ReadReg32(cmu, 0x3000u));
+    LogRegDword(L"Stage2DispaudQch300c", ReadReg32(cmu, 0x300Cu));
+    LogRegDword(L"Stage2DispaudQch3034", ReadReg32(cmu, 0x3034u));
+    LogRegDword(L"Stage2DispaudQch3044", ReadReg32(cmu, 0x3044u));
+    if (Ctx->SmmuAboxVa) {
+        LogRegDword(L"Stage2SmmuSts", ReadReg32(Ctx->SmmuAboxVa, 0x0008u));
+        WriteReg32(Ctx->SmmuAboxVa, 0x0000u, 0x00000000u);
+    }
+
+    for (i = 0; i < ARRAYSIZE(qchOffsets); ++i) {
+        ULONG q = ReadReg32(cmu, qchOffsets[i]);
+        WriteReg32(cmu, qchOffsets[i], (q & ~1u) | 2u);
+    }
 
     OpenGateIfManual(cmu, DISPAUD_GAT_ABOX_ACLK);
     OpenGateIfManual(cmu, DISPAUD_GAT_ABOX_UAIF3);
@@ -438,7 +455,7 @@ NTSTATUS AudioHwStartStream(
     SmaWriteReg(Ctx, SMA1301_REG_SYSTEM_CTRL1, 0x04u);
     SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, Ctx->AmpMuted ? 0x01u : 0x00u);
 
-    ctrl0 = (0x09u << 8) | (1u << 5) | (4u << 16) | (8u << 19);
+    ctrl0 = (0x09u << 8) | (1u << 5) | (8u << 19);
     WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0);
     WriteReg32(abox, ABOX_RDMA0_CTRL0, ctrl0 | 1u);
     WriteReg32(abox, ABOX_RDMA0_CTRL1, 1u);
