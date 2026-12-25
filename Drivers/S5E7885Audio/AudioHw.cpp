@@ -1,4 +1,5 @@
 #include "AudioHw.h"
+#include "CalliopeFw.h"
 
 extern "C" ULONGLONG ExynosSmcCall(ULONGLONG FuncId, ULONGLONG Arg1, ULONGLONG Arg2, ULONGLONG Arg3);
 
@@ -375,6 +376,82 @@ NTSTATUS AudioHwInit(
         KeStallExecutionProcessor(10);
     WriteReg32(Ctx->AboxVa, ABOX_QCHANNEL_DISABLE, 0x7FFFFFFFu);
 
+    /* Boot Calliope (ABOX_CA7) with calliope_sram.bin + calliope_dram.bin + SysMMU 1:1/0x14B00000 */
+    {
+        PHYSICAL_ADDRESS low = {0}, high = {0}, boundary = {0};
+        PUCHAR dramAlloc = NULL, ptAlloc = NULL, sramVa = NULL;
+        low.QuadPart = 0x80000000ull;
+        high.QuadPart = 0xFFFFFFFFull;
+        dramAlloc = (PUCHAR)MmAllocateContiguousMemorySpecifyCache(0x300000u, low, high, boundary, MmNonCached);
+        ptAlloc = (PUCHAR)MmAllocateContiguousMemorySpecifyCache(0x8000u, low, high, boundary, MmNonCached);
+        if (dramAlloc && ptAlloc) {
+            ULONGLONG dramPhysRaw = (ULONGLONG)MmGetPhysicalAddress(dramAlloc).QuadPart;
+            ULONGLONG dramPhys = (dramPhysRaw + 0xFFFFFull) & ~0xFFFFFull;
+            PUCHAR dramVa = dramAlloc + (SIZE_T)(dramPhys - dramPhysRaw);
+
+            ULONGLONG ptPhysRaw = (ULONGLONG)MmGetPhysicalAddress(ptAlloc).QuadPart;
+            ULONGLONG ptPhys = (ptPhysRaw + 0x3FFFull) & ~0x3FFFull;
+            volatile ULONG *ptVa = (volatile ULONG *)(ptAlloc + (SIZE_T)(ptPhys - ptPhysRaw));
+
+            ULONG k = 0, val = 0, magic = 0;
+            RtlZeroMemory(dramVa, 0x200000u);
+            RtlCopyMemory(dramVa, g_CalliopeDram, CALLIOPE_DRAM_SIZE);
+
+            for (k = 0; k < 4096u; ++k)
+                ptVa[k] = (k << 20) | 0x2u;
+            ptVa[0x14Bu] = (ULONG)(dramPhys & 0xFFF00000u) | 0x2u;
+            ptVa[0x14Cu] = (ULONG)((dramPhys + 0x100000u) & 0xFFF00000u) | 0x2u;
+
+            WritePhys32(EXYNOS_SMMU_ABOX_PHYS, 0x0u);
+            WritePhys32(EXYNOS_SMMU_ABOX_PHYS + 0x0014ull, (ULONG)(ptPhys >> 12));
+            WritePhys32(EXYNOS_SMMU_ABOX_PHYS + 0x000Cull, 0x1u);
+            WritePhys32(EXYNOS_SMMU_ABOX_PHYS, 0x5u);
+
+            if (ReadPhys32(EXYNOS_PMU_PHYS + 0x2528ull, &val))
+                WritePhys32(EXYNOS_PMU_PHYS + 0x2528ull, val & ~0x8000u);
+            if (ReadPhys32(EXYNOS_PMU_PHYS + 0x2520ull, &val))
+                WritePhys32(EXYNOS_PMU_PHYS + 0x2520ull, val & ~1u);
+
+            {
+                PHYSICAL_ADDRESS sramPa = {0};
+                sramPa.QuadPart = 0x14A00000ull;
+                sramVa = (PUCHAR)MmMapIoSpace(sramPa, 0x10000u, MmNonCached);
+                if (sramVa) {
+                    for (k = 0; k < 0x10000u; k += 4u)
+                        WriteReg32(sramVa, k, 0u);
+                    for (k = 0; k < CALLIOPE_SRAM_SIZE; k += 4u)
+                        WriteReg32(sramVa, k, g_CalliopeSram[k >> 2]);
+                    MmUnmapIoSpace(sramVa, 0x10000u);
+                }
+            }
+
+            WriteReg32(Ctx->AboxVa, ABOX_REMAP_MASK, 0xFFF00000u);
+            WriteReg32(Ctx->AboxVa, ABOX_REMAP_ADDR, 0x14B00000u);
+            WritePhys32(EXYNOS_PMU_PHYS + 0x0814ull, 0u);
+
+            if (ReadPhys32(EXYNOS_PMU_PHYS + 0x2520ull, &val))
+                WritePhys32(EXYNOS_PMU_PHYS + 0x2520ull, val | 1u);
+            KeStallExecutionProcessor(100);
+            if (ReadPhys32(EXYNOS_PMU_PHYS + 0x2528ull, &val))
+                WritePhys32(EXYNOS_PMU_PHYS + 0x2528ull, val | 0x8000u);
+
+            for (k = 0; k < 200u; ++k) {
+                if (ReadPhys32(EXYNOS_PMU_PHYS + 0x0814ull, &magic) && magic == 0xAB0CAB0Cu)
+                    break;
+                KeStallExecutionProcessor(1000);
+            }
+            AudioHwLogDword(L"Stage2CalliopeMagic", magic);
+            if (ReadPhys32(EXYNOS_PMU_PHYS + 0x2524ull, &val))
+                AudioHwLogDword(L"Stage2CalliopeCa7Sts", val);
+            if (ReadPhys32(EXYNOS_SMMU_ABOX_PHYS, &val))
+                AudioHwLogDword(L"Stage2CalliopeSmmuCtrl", val);
+            if (ReadPhys32(EXYNOS_SMMU_ABOX_PHYS + 0x0018ull, &val))
+                AudioHwLogDword(L"Stage2CalliopeSmmuInt", val);
+            if (ReadPhys32(EXYNOS_SMMU_ABOX_PHYS + 0x0008ull, &val))
+                AudioHwLogDword(L"Stage2CalliopeSmmuSts", val);
+        }
+    }
+
     /* Static SPUS -> SIFS1 (MIXP) -> UAIF3 route with 48 kHz SIFS_CNT (196.608 MHz ACLK) */
     WriteReg32(Ctx->AboxVa, ABOX_SPUS_CTRL0, 0x00000000u);
     WriteReg32(Ctx->AboxVa, ABOX_SPUS_CTRL1, 0x00000009u);
@@ -563,4 +640,3 @@ VOID AudioHwSetMute(_Inout_ AUDIO_HW_CTX *Ctx, _In_ BOOLEAN Mute)
         SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, Mute ? 0x01u : 0x00u);
     }
 }
-
