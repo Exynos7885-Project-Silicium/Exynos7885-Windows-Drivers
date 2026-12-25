@@ -408,8 +408,8 @@ NTSTATUS AudioHwInit(
 
             for (k = 0; k < 4096u; ++k)
                 ptVa[k] = (k << 20) | 0x2u;
-            ptVa[0x14Bu] = (ULONG)(dramPhys & 0xFFF00000u) | 0x2u;
-            ptVa[0x14Cu] = (ULONG)((dramPhys + 0x100000u) & 0xFFF00000u) | 0x2u;
+            ptVa[0x800u] = (ULONG)(dramPhys & 0xFFF00000u) | 0x2u;
+            ptVa[0x801u] = (ULONG)((dramPhys + 0x100000u) & 0xFFF00000u) | 0x2u;
 
             WritePhys32(EXYNOS_SMMU_ABOX_PHYS, 0x0u);
             WritePhys32(EXYNOS_SMMU_ABOX_PHYS + 0x0014ull, (ULONG)(ptPhys >> 12));
@@ -423,15 +423,15 @@ NTSTATUS AudioHwInit(
 
             {
                 PHYSICAL_ADDRESS sramPa = {0};
-                sramPa.QuadPart = 0x14A00000ull;
-                sramVa = (PUCHAR)MmMapIoSpace(sramPa, 0x10000u, MmNonCached);
+                sramPa.QuadPart = 0x14B00000ull;
+                sramVa = (PUCHAR)MmMapIoSpace(sramPa, 0x28000u, MmNonCached);
                 if (sramVa) {
-                    for (k = 0; k < 0x10000u; k += 4u)
+                    for (k = 0; k < 0x28000u; k += 4u)
                         WriteReg32(sramVa, k, 0u);
                     for (k = 0; k < CALLIOPE_SRAM_SIZE; k += 4u)
                         WriteReg32(sramVa, k, g_CalliopeSram[k >> 2]);
                     AudioHwLogDword(L"Stage2SramWord0", ReadReg32(sramVa, 0u));
-                    MmUnmapIoSpace(sramVa, 0x10000u);
+                    MmUnmapIoSpace(sramVa, 0x28000u);
                 }
             }
 
