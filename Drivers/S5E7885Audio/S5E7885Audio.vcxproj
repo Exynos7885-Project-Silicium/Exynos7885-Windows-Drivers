@@ -14,12 +14,14 @@
     <ClCompile Include="Driver.cpp" />
     <ClCompile Include="Miniports.cpp" />
     <ClCompile Include="AudioHw.cpp" />
+    <ClCompile Include="CalliopeFw.c" />
   </ItemGroup>
   <ItemGroup>
     <MARMASM Include="SmcCall.asm" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AudioHw.h" />
+    <ClInclude Include="CalliopeFw.h" />
     <ClInclude Include="Miniports.h" />
   </ItemGroup>
   <ItemGroup>
