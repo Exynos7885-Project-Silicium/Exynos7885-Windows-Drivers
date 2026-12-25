@@ -425,8 +425,8 @@ NTSTATUS AudioHwInit(
                 }
             }
 
-            WriteReg32(Ctx->AboxVa, ABOX_REMAP_MASK, 0xFFF00000u);
-            WriteReg32(Ctx->AboxVa, ABOX_REMAP_ADDR, 0x14B00000u);
+            WriteReg32(Ctx->AboxVa, 0x0024u, 0xFFF00000u);
+            WriteReg32(Ctx->AboxVa, 0x0028u, 0x14B00000u);
             WritePhys32(EXYNOS_PMU_PHYS + 0x0814ull, 0u);
 
             if (ReadPhys32(EXYNOS_PMU_PHYS + 0x2520ull, &val))
