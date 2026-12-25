@@ -206,10 +206,6 @@ static VOID SetupDispaudAudioClocks(AUDIO_HW_CTX *Ctx)
             AudioHwLogDword(L"Stage2SmmuCfg", val);
         if (ReadPhys32(EXYNOS_PMU_PHYS + 0x2524ull, &val))
             AudioHwLogDword(L"Stage2AboxCa7Sts", val);
-        if (ReadPhys32(0x1480F400ull, &val)) AudioHwLogDword(L"Stage2Sysreg400", val);
-        if (ReadPhys32(0x1480F404ull, &val)) AudioHwLogDword(L"Stage2Sysreg404", val);
-        if (ReadPhys32(0x1480F408ull, &val)) AudioHwLogDword(L"Stage2Sysreg408", val);
-        if (ReadPhys32(0x1480F40Cull, &val)) AudioHwLogDword(L"Stage2Sysreg40c", val);
         WritePhys32(EXYNOS_SMMU_ABOX_PHYS, 0x00000000u);
     }
 
@@ -567,3 +563,4 @@ VOID AudioHwSetMute(_Inout_ AUDIO_HW_CTX *Ctx, _In_ BOOLEAN Mute)
         SmaUpdateBits(Ctx, SMA1301_REG_MUTE_VOL_CTRL, 0x01u, Mute ? 0x01u : 0x00u);
     }
 }
+
