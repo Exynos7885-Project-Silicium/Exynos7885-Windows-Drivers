@@ -189,10 +189,13 @@ static VOID SetupDispaudAudioClocks(AUDIO_HW_CTX *Ctx)
 {
     PUCHAR cmu = Ctx->CmuDispaudVa;
     ULONG i, con0;
-    static const ULONG qchOffsets[] = { 0x3000u, 0x300Cu, 0x3034u, 0x3044u, 0x304Cu };
+    static const ULONG qchOffsets[] = { 0x3000u, 0x3004u, 0x300Cu, 0x3034u, 0x3044u, 0x304Cu };
 
     AudioHwLogDword(L"Stage2DispaudGat206c", ReadReg32(cmu, DISPAUD_GAT_AXI_US));
     AudioHwLogDword(L"Stage2DispaudGat20d0", ReadReg32(cmu, DISPAUD_GAT_SMMU_ABOX));
+    AudioHwLogDword(L"Stage2Gat2024Before", ReadReg32(cmu, 0x2024u));
+    AudioHwLogDword(L"Stage2Gat20b4Before", ReadReg32(cmu, 0x20B4u));
+    AudioHwLogDword(L"Stage2Qch3004Before", ReadReg32(cmu, 0x3004u));
     AudioHwLogDword(L"Stage2DispaudQch3000", ReadReg32(cmu, 0x3000u));
     AudioHwLogDword(L"Stage2DispaudQch300c", ReadReg32(cmu, 0x300Cu));
     AudioHwLogDword(L"Stage2DispaudQch3034", ReadReg32(cmu, 0x3034u));
@@ -218,6 +221,12 @@ static VOID SetupDispaudAudioClocks(AUDIO_HW_CTX *Ctx)
     OpenGateIfManual(cmu, DISPAUD_GAT_ABOX_ACLK);
     OpenGateIfManual(cmu, DISPAUD_GAT_ABOX_UAIF3);
     OpenGateIfManual(cmu, DISPAUD_GAT_ABOX_CCLK_ASB);
+    OpenGateIfManual(cmu, 0x2024u); /* ABOX CCLK_CA7 */
+    OpenGateIfManual(cmu, 0x20B4u); /* RSTNSYNC_CLK_AUD_CPU */
+    OpenGateIfManual(cmu, 0x20B8u); /* RSTNSYNC_CLK_AUD_PCLKDBG */
+    WriteReg32(cmu, 0x1818u, (ReadReg32(cmu, 0x1818u) & ~0xFu) | 1u); /* DIV_CLK_AUD_PLL = /2 */
+    WriteReg32(cmu, 0x1000u, ReadReg32(cmu, 0x1000u) & ~1u); /* MUX_CLK_AUD_CPU = DIV_CLK_AUD_PLL */
+    WriteReg32(cmu, 0x1004u, ReadReg32(cmu, 0x1004u) & ~1u); /* MUX_CLK_AUD_CPU_HCH = MUX_CLK_AUD_CPU */
     OpenGateIfManual(cmu, DISPAUD_GAT_AXI_US);
     OpenGateIfManual(cmu, DISPAUD_GAT_LHS_AXI_ABOX);
     OpenGateIfManual(cmu, DISPAUD_GAT_PERI_ACLKM);
@@ -421,6 +430,7 @@ NTSTATUS AudioHwInit(
                         WriteReg32(sramVa, k, 0u);
                     for (k = 0; k < CALLIOPE_SRAM_SIZE; k += 4u)
                         WriteReg32(sramVa, k, g_CalliopeSram[k >> 2]);
+                    AudioHwLogDword(L"Stage2SramWord0", ReadReg32(sramVa, 0u));
                     MmUnmapIoSpace(sramVa, 0x10000u);
                 }
             }
