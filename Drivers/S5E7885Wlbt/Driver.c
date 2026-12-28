@@ -112,6 +112,16 @@ static VOID WlbtLogDword(_In_ PCWSTR Name, _In_ ULONG Value)
     }
 }
 
+static VOID FlushDramCache(PVOID Va, ULONG Len, BOOLEAN ReadFromDevice)
+{
+    PMDL mdl = IoAllocateMdl(Va, Len, FALSE, FALSE, NULL);
+    if (mdl) {
+        MmBuildMdlForNonPagedPool(mdl);
+        KeFlushIoBuffers(mdl, ReadFromDevice, TRUE);
+        IoFreeMdl(mdl);
+    }
+}
+
 static VOID InitMbox(PUCHAR MboxVa)
 {
     ULONG i;
@@ -225,6 +235,7 @@ static NTSTATUS EvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST ResourcesRaw, 
         mxconf->mx_trans_conf.from_ap.write_bit_idx = 1;
 
         KeMemoryBarrier();
+        FlushDramCache(ctx->DramVa, WLBT_SHARED_DRAM_SIZE, FALSE);
 
         InitMbox(ctx->MboxR4Va);
         InitMbox(ctx->MboxM4Va);
@@ -233,6 +244,7 @@ static NTSTATUS EvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST ResourcesRaw, 
         WriteReg32(ctx->MboxR4Va, MBOX_ISSR(0), entry);
         WriteReg32(ctx->MboxR4Va, MBOX_ISSR(1), heapOff);
         KeMemoryBarrier();
+        FlushDramCache(ctx->DramVa, WLBT_SHARED_DRAM_SIZE, FALSE);
         WriteReg32(ctx->MboxR4Va, MBOX_ISSR(2), MBOX2_MAGIC_NUMBER);
         WriteReg32(ctx->MboxR4Va, MBOX_ISSR(3), 0u);
 
@@ -251,6 +263,7 @@ static NTSTATUS EvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST ResourcesRaw, 
 
         for (i = 0; i < 1000u; ++i) {
             intr = ReadReg32(ctx->MboxR4Va, MBOX_INTSR0);
+            FlushDramCache(ctx->DramVa + heapOff, 2048u, TRUE);
             wrIdx = *toApWr;
             if (wrIdx != 0 || (intr & 0xFFFF0000u) != 0)
                 break;
@@ -260,9 +273,12 @@ static NTSTATUS EvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST ResourcesRaw, 
         WlbtLogDword(L"WlbtWifiCtrlNs", ReadReg32(ctx->PmuVa, PMU_WIFI_CTRL_NS));
         WlbtLogDword(L"WlbtWifiCtrlS", ReadReg32(ctx->PmuVa, PMU_WIFI_CTRL_S));
         WlbtLogDword(L"WlbtWifiStat", ReadReg32(ctx->PmuVa, PMU_WIFI_STAT));
+        WlbtLogDword(L"WlbtWifiDebug", ReadReg32(ctx->PmuVa, PMU_WIFI_DEBUG));
+        WlbtLogDword(L"WlbtCentSeqSts", ReadReg32(ctx->PmuVa, 0x0384u));
         WlbtLogDword(L"WlbtR4Intsr0", intr);
         WlbtLogDword(L"WlbtToApWrIdx", wrIdx);
         WlbtLogDword(L"WlbtIssr0After", ReadReg32(ctx->MboxR4Va, MBOX_ISSR(0)));
+        WlbtLogDword(L"WlbtIssr1After", ReadReg32(ctx->MboxR4Va, MBOX_ISSR(1)));
         if (wrIdx > 0) {
             MXMGR_MESSAGE *msg = (MXMGR_MESSAGE *)(ctx->DramVa + toApBufOff);
             ULONG arg0 = 0;
