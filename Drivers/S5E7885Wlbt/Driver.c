@@ -132,12 +132,16 @@ static NTSTATUS EvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST ResourcesRaw, 
 
     UNREFERENCED_PARAMETER(ResourcesRaw);
     RtlZeroMemory(ctx, sizeof(*ctx));
+    WlbtLogDword(L"WlbtPrepEnter", 1u);
 
     for (i = 0; i < count; ++i) {
         PCM_PARTIAL_RESOURCE_DESCRIPTOR desc = WdfCmResourceListGetDescriptor(ResourcesTranslated, i);
         if (desc->Type == CmResourceTypeMemory) {
             PUCHAR va = (PUCHAR)MmMapIoSpace(desc->u.Memory.Start, desc->u.Memory.Length, MmNonCached);
-            if (!va) return STATUS_INSUFFICIENT_RESOURCES;
+            if (!va) {
+                WlbtLogDword(L"WlbtMapErrIdx", memIdx);
+                return STATUS_INSUFFICIENT_RESOURCES;
+            }
             if (memIdx == 0) { ctx->MboxR4Va = va; ctx->MboxR4Len = desc->u.Memory.Length; }
             else if (memIdx == 1) { ctx->MboxM4Va = va; ctx->MboxM4Len = desc->u.Memory.Length; }
             else if (memIdx == 2) { ctx->PmuVa = va; ctx->PmuLen = desc->u.Memory.Length; }
@@ -146,13 +150,20 @@ static NTSTATUS EvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST ResourcesRaw, 
         }
     }
 
+    WlbtLogDword(L"WlbtMemCount", memIdx);
     if (!ctx->MboxR4Va || !ctx->MboxM4Va || !ctx->PmuVa)
         return STATUS_DEVICE_CONFIGURATION_ERROR;
 
     dramPa.QuadPart = (LONGLONG)WLBT_SHARED_DRAM_PHYS;
-    ctx->DramVa = (PUCHAR)MmMapIoSpace(dramPa, WLBT_SHARED_DRAM_SIZE, MmWriteCombined);
+    ctx->DramVa = (PUCHAR)MmMapIoSpace(dramPa, WLBT_SHARED_DRAM_SIZE, MmCached);
     if (!ctx->DramVa)
+        ctx->DramVa = (PUCHAR)MmMapIoSpace(dramPa, WLBT_SHARED_DRAM_SIZE, MmWriteCombined);
+    if (!ctx->DramVa)
+        ctx->DramVa = (PUCHAR)MmMapIoSpace(dramPa, WLBT_SHARED_DRAM_SIZE, MmNonCached);
+    if (!ctx->DramVa) {
+        WlbtLogDword(L"WlbtDramMapFail", 1u);
         return STATUS_INSUFFICIENT_RESOURCES;
+    }
 
     /* Log TZASC SMC result written by PlatformSec.c at 0xE9000000 */
     WlbtLogDword(L"WlbtTzascSmcRet", *(volatile ULONG *)ctx->DramVa);
