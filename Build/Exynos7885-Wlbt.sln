@@ -1,0 +1,16 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "S5E7885Wlbt", "..\Drivers\S5E7885Wlbt\S5E7885Wlbt.vcxproj", "{7A2B8C1D-4E5F-4A90-9B12-3C4D5E6F7A8B}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Release|ARM64 = Release|ARM64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{7A2B8C1D-4E5F-4A90-9B12-3C4D5E6F7A8B}.Release|ARM64.ActiveCfg = Release|ARM64
+		{7A2B8C1D-4E5F-4A90-9B12-3C4D5E6F7A8B}.Release|ARM64.Build.0 = Release|ARM64
+		{7A2B8C1D-4E5F-4A90-9B12-3C4D5E6F7A8B}.Release|ARM64.Deploy.0 = Release|ARM64
+	EndGlobalSection
+EndGlobal
