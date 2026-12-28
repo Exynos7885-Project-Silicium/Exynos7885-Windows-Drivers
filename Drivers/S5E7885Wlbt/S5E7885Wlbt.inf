@@ -1,0 +1,52 @@
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Net
+ClassGuid   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %ManufacturerName%
+CatalogFile = S5E7885Wlbt.cat
+DriverVer   = 12/28/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+S5E7885Wlbt.sys = 1
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTARM64
+
+[Standard.NTARM64]
+%DeviceDesc% = S5E7885Wlbt_Device, ACPI\EXNS788B
+
+[S5E7885Wlbt_Device.NT]
+CopyFiles = Drivers_Dir
+
+[Drivers_Dir]
+S5E7885Wlbt.sys
+
+[S5E7885Wlbt_Device.NT.Services]
+AddService = S5E7885Wlbt,%SPSVCINST_ASSOCSERVICE%, S5E7885Wlbt_Service_Inst
+
+[S5E7885Wlbt_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1
+StartType      = 3
+ErrorControl   = 1
+ServiceBinary  = %13%\S5E7885Wlbt.sys
+
+[S5E7885Wlbt_Device.NT.Wdf]
+KmdfService = S5E7885Wlbt, S5E7885Wlbt_wdfsect
+
+[S5E7885Wlbt_wdfsect]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+SPSVCINST_ASSOCSERVICE = 0x00000002
+ManufacturerName       = "Project Silicium"
+DiskName               = "Exynos 7885 WLBT Installation Disk"
+DeviceDesc             = "Samsung Exynos 7885 WLBT (Stage 1 Bringup)"
+ServiceDesc            = "Samsung Exynos 7885 WLBT Service"
